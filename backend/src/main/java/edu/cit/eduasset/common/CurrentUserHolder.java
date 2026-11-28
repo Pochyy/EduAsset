@@ -34,6 +34,11 @@ public class CurrentUserHolder implements CurrentUser {
     }
 
     @Override
+    public String labId() {
+        return principal() == null ? null : principal().labId();
+    }
+
+    @Override
     public boolean canAccessLab(String labId) {
         if (principal() == null) return true;
         return principal().canAccessLab(labId);
