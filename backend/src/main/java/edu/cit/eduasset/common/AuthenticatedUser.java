@@ -31,6 +31,7 @@ public final class AuthenticatedUser implements UserDetails, CurrentUser {
     @Override public String name() { return name; }
     @Override public String account() { return account; }
     @Override public Role role() { return role; }
+    @Override public String labId() { return labId; }
 
     @Override
     public boolean canAccessLab(String lab) {

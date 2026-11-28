@@ -17,6 +17,9 @@ public interface CurrentUser {
 
     Role role();
 
+    /** The lab this user belongs to; null for central users. */
+    String labId();
+
     /** True when this user belongs to the given lab. CENTRAL users always return true. */
     boolean canAccessLab(String labId);
 }

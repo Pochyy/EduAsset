@@ -35,7 +35,7 @@ class Phase0MigrationTest {
         registry.add("spring.datasource.url",        () -> pg.getJdbcUrl("postgres", "postgres"));
         registry.add("spring.datasource.username",   () -> "postgres");
         registry.add("spring.datasource.password",   () -> "");
-        registry.add("eduasset.jwt.secret",          () -> "test-secret-not-for-production");
+        registry.add("eduasset.jwt.secret",          () -> "test-secret-not-for-production-32ch!");
         registry.add("eduasset.supabase.url",        () -> "http://localhost:9999");
         registry.add("eduasset.supabase.secret-key", () -> "test-key");
         registry.add("eduasset.supabase.bucket",     () -> "test-bucket");
