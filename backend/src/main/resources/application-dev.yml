@@ -1,0 +1,5 @@
+# Dev profile: enables the seed loader (edu.cit.eduasset.config.seed.DevSeedLoader).
+# Run with: SPRING_PROFILES_ACTIVE=dev ./mvnw spring-boot:run
+logging:
+  level:
+    edu.cit.eduasset: DEBUG
