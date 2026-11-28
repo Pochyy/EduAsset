@@ -1,0 +1,115 @@
+# EduAsset Backend Plan (2 backend devs)
+
+> For Claude Code: this file is the task split for the backend. Read it together with
+> `docs/API-CONTRACT.md` (endpoints, payloads, rules), `docs/HANDOFF.md`, `docs/SEED-DATA.json`
+> and the SDD (`EduAsset_SDD_Revised.docx`, if placed in `docs/`). The API contract and SDD are the
+> source of truth; this file only says who builds what and in what order.
+> Do not change the React frontend (`src/`, `design/`) unless the developer asks.
+
+## Stack (from the SDD)
+
+- Spring Boot 3, Java 17, Spring Data JPA, Spring Security (JWT, BCrypt), OpenPDF
+- PostgreSQL on Supabase (session pooler, port 5432) + Supabase Storage (private bucket, signed URLs)
+- Flyway for migrations
+- Backend lives in its own folder: `backend/` at the repo root
+- Base package `edu.cit.eduasset` with: `config/`, `common/`, `auth/`, `demand/`, `turnover/`,
+  `units/`, `intake/`. Each module: controller → service → repository → entity, DTOs at the controller.
+  Modules call each other only through service interfaces.
+
+## Phase 0: shared setup (both devs, together)
+
+1. Create the Spring Boot project in `backend/` with the package layout above.
+2. One Flyway migration (`V1__init.sql`) for every table in API-CONTRACT §10.
+3. A seed loader (dev profile only) that imports `docs/SEED-DATA.json`.
+4. Shared error format (API-CONTRACT §1) and enums (API-CONTRACT §3).
+5. Agree the cross-module interfaces (see "Where the work connects") and commit stubs.
+6. Git: branch per module (`be/auth`, `be/demand`, ...), PRs into `backend`.
+
+## Dev A: platform, demand, turnover, integrity
+
+**Platform (first, it unblocks Dev B)**
+- `POST /auth/login`, `GET /auth/me`: JWT (8 h), BCrypt, `403 WRONG_PORTAL`
+- Role checks per SDD §7.1 (`@PreAuthorize`); lab users only see their own lab
+- `AuditLogService.record()` in the same transaction as the change; audit log append-only
+  (DB role with INSERT/SELECT only + trigger blocking UPDATE/DELETE)
+- Global error handler, CORS, `CurrentUser` helper
+
+**Module 1: demand** (API-CONTRACT §5)
+- Forecast: BR = max(BR_w, BR_season), 14/42-day window, days to depletion, NO_RECENT_USE
+- `GET /reorder-alerts`, `POST /reorder-alerts/recalculate`
+- `PUT /items/{id}/forecast-settings`, `GET/PUT /settings/policy`
+- Purchase Requisition PDF (OpenPDF)
+- `POST /requisitions` with pro-rated variance, four bands, lock, NO_BASELINE
+- Approve/reject (reason ≥ 10 chars), term report
+- Nightly `@Scheduled` forecast refresh
+
+**Module 2: turnover** (API-CONTRACT §6)
+- Machine slots (max one IN_USE unit per slot)
+- `POST /turnovers`, `/turnovers/{id}/scan` (match → RETURNED_EMPTY/PARTIAL; mismatch → 409 + audit)
+- `/turnovers/exceptions` (FIRST_INSTALL, DEFECTIVE_ON_ARRIVAL)
+- `PUT /turnovers/{id}/approve`
+- `GET /labs/{labId}/inventory`, `POST /units/{id}/reissue`
+
+**Integrity** (API-CONTRACT §7, last part)
+- `GET /audit-flags`, `POST /audit-flags/{id}/review` (note ≥ 10 chars)
+- Reconciliation sessions: create/schedule, scans (idempotent), finish (matched/missing/unexpected)
+- Suspicious-pattern checks + nightly dormant-asset job (FR-3.25, FR-3.27)
+
+**Screens served:** Login, Central Dashboard, Reorder Alerts, Requisition Review, Turnover Approval,
+Reconciliation, Audit Queue, Lab Dashboard, Lab Inventory, Supply Requisition, Turnover Scan.
+
+## Dev B: units, repairs, replacements, AI intake
+
+**Shared services (first, alongside Dev A's platform)**
+- `units` entity + `UnitStatusService` enforcing allowed transitions
+  (`409 INVALID_STATUS_TRANSITION`); Dev A's turnover code calls this
+- `StorageService` for Supabase Storage (upload with server key, short-lived signed URLs)
+
+**Module 3: units and repairs** (API-CONTRACT §7)
+- `GET /units`, `GET/PATCH /units/{id}`, unit history, `POST /units/{id}/reprint-qr`
+- `POST /incidents` (multipart, photo required; recurring → NEEDS_MAINTENANCE + work order)
+- `GET /work-orders`
+- `POST /units/{id}/repairs` with BER; system only RECOMMENDS condemnation
+- `POST /repairs/{id}/return-to-service`
+- `PUT /condemnations/{id}/decision` (APPROVE / OVERRIDE with reason), `GET /condemnations/{id}/pdf`
+- `GET /lots`, `POST /lots/{id}/issue` (no per-unit QR)
+
+**Module 3: verified replacement**
+- candidates, `POST /replacements`, `scan-old`, `verify-new` (four rules), `submit` (two photos)
+- `confirm` by SECOND_APPROVER (must be a different user), `reject` → REJECTED_REPLACEMENT flag
+
+**Module 4: AI intake** (API-CONTRACT §8)
+- `GET /delivery-records`, `POST /intake`, `POST /intake/{id}/photo`
+- `VisionAiClient` interface + `HttpVisionAiClient`: 10 s timeout, category whitelist,
+  `503 AI_UNAVAILABLE`, API key in env var only
+- `POST /intake/{id}/manual`, `POST /intake/{id}/confirm` (lot branch vs unit branch)
+- `GET /intake/{id}/labels` + label sheet PDF (24 per A4)
+
+**Screens served:** Master Ledger, Repair & BER, Verified Replacement, Receive New Items,
+Report Incident, Work Orders.
+
+## Where the work connects
+
+| Interface | Owner | Used by |
+|---|---|---|
+| `AuditLogService`, `CurrentUser`, JWT filter | A | everyone |
+| `AuditFlagService.create(...)` | A | B (replacement rejection) |
+| `UnitStatusService.transition(...)`, `UnitQueryService` | B | A (turnover, reconciliation) |
+| `ForecastStockService.adjust(itemId, delta)` | A | B (lot issue, lot intake) |
+| `PdfService` (OpenPDF base) | A | B (condemnation form, labels) |
+
+Commit these interfaces as stubs in Phase 0 so each dev can work independently.
+
+## Open questions to settle with the frontend dev
+
+- HANDOFF.md says MySQL; SDD and API contract say PostgreSQL on Supabase → use PostgreSQL.
+- `ItemCategory` is `DURABLE | CONSUMABLE` but intake uses `DURABLE_PERIPHERAL`; settle one list.
+- `TURNOVER_EXCEPTION` and `MISMATCH` are written as flags but missing from `AuditFlagType`.
+- API-CONTRACT says Module 4 "still describes the old design"; confirm it is current.
+
+## Definition of done per endpoint
+
+- Matches API-CONTRACT payloads, validation and error codes
+- Role check in place; audit entry written for every mutation
+- Integration test (Spring Boot test + Testcontainers or a test DB)
+- Works with the seed data the screens use
