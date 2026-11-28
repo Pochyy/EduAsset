@@ -1,0 +1,34 @@
+package edu.cit.eduasset.common.error;
+
+/** Error codes named in API-CONTRACT.md, plus generic ones. Add new codes here, not as literals. */
+public final class ErrorCode {
+
+    // Generic
+    public static final String VALIDATION_FAILED = "VALIDATION_FAILED";
+    public static final String BAD_REQUEST = "BAD_REQUEST";
+    public static final String UNAUTHORIZED = "UNAUTHORIZED";
+    public static final String FORBIDDEN = "FORBIDDEN";
+    public static final String NOT_FOUND = "NOT_FOUND";
+    public static final String CONFLICT = "CONFLICT";
+    public static final String INTERNAL_ERROR = "INTERNAL_ERROR";
+
+    // §4 Auth
+    public static final String INVALID_CREDENTIALS = "INVALID_CREDENTIALS";
+    public static final String WRONG_PORTAL = "WRONG_PORTAL";
+
+    // §3 / §9 Status
+    public static final String INVALID_STATUS_TRANSITION = "INVALID_STATUS_TRANSITION";
+
+    // §6 Turnover
+    public static final String EMPTY_SLOT = "EMPTY_SLOT";
+    public static final String SPENT_UNIT_MISMATCH = "SPENT_UNIT_MISMATCH";
+
+    // §7 Replacement
+    public static final String OLD_UNIT_MISMATCH = "OLD_UNIT_MISMATCH";
+
+    // §8 Intake
+    public static final String AI_UNAVAILABLE = "AI_UNAVAILABLE";
+
+    private ErrorCode() {
+    }
+}
