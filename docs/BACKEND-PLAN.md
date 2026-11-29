@@ -148,6 +148,25 @@ Commit these interfaces as stubs in Phase 0 so each dev can work independently.
   `NEEDS_MAINTENANCE`. Confirm that, or decide the service should treat it as idempotent.
 - No §3 edge leaves `NOT_APPLICABLE`, so health changes on consumables are rejected. Confirm no
   consumable ever acquires a health state.
+- **`LOCATION_RATE` has no stated rule.** Nothing in the SRS or the SDD defines "replacement rate
+  far above peer locations"; seed flag `f9` only describes it narratively ("about 4x as often").
+  `IntegrityCheckService` flags a lab when its completed replacements in the last
+  `policy.forecastWindowDays` are at least **2.0x** the median of the other labs' counts
+  (`LOCATION_RATE_MULTIPLE`) **and** it has at least **3** of its own in that window
+  (`LOCATION_RATE_MIN_REPLACEMENTS`, so one replacement in a quiet period is not a 2x outlier
+  against peers who did none). Both numbers are assumptions and are named constants in that class.
+  Confirm with WIL: is 2x the median the comparison they mean, is 3 replacements the right floor,
+  and is the forecast window the right period, or should the dormancy window or a term be used?
+- **Which units count as "in a room" for reconciliation.** `UnitQueryService.expectedInRoom` uses
+  `items.category = 'DURABLE'`, which is what the frontend does and what makes WIL-LAB-3 come to 8
+  expected units rather than 9 — `TNR-WIL-2026-001` is a CONSUMABLE sitting in that lab. Confirm
+  that consumables in machine slots are reconciled by turnover alone and are never walked as part
+  of a room scan. Related to the `DURABLE_PERIPHERAL` question above: if that category is kept, it
+  almost certainly belongs in the expected set too.
+- **Reconciliation flag granularity.** §7 says "one `RECONCILIATION` audit flag per discrepancy",
+  so each flag's `entityId` is the missing or unexpected **asset ID**. The prototype and seed flag
+  `f10` are room-level (`entityId = "WIL-LAB-3"`). Confirm the per-asset reading; the room-level
+  summary is still on the session row as `matched_count` / `missing_count` / `unexpected_count`.
 
 ## Definition of done per endpoint
 

@@ -33,6 +33,12 @@ public final class ErrorCode {
     // §7 Replacement
     public static final String OLD_UNIT_MISMATCH = "OLD_UNIT_MISMATCH";
 
+    // §7 Reconciliation
+    /** A finished session accepts no more scans and cannot be finished again (FR-3.26). */
+    public static final String SESSION_FINISHED = "SESSION_FINISHED";
+    /** The same asset ID was scanned twice in one session; scans are idempotent per session. */
+    public static final String DUPLICATE_SCAN = "DUPLICATE_SCAN";
+
     // §8 Intake
     public static final String AI_UNAVAILABLE = "AI_UNAVAILABLE";
 
