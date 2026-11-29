@@ -10,6 +10,8 @@ import edu.cit.eduasset.demand.ItemEntity;
 import edu.cit.eduasset.demand.ItemRepository;
 import edu.cit.eduasset.demand.policy.PolicyDto;
 import edu.cit.eduasset.demand.policy.PolicyService;
+import edu.cit.eduasset.demand.requisition.PrSnapshot;
+import edu.cit.eduasset.demand.requisition.PurchaseRequisitionService;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -37,17 +39,20 @@ public class ForecastService {
     private final DemandQueryRepository queries;
     private final ForecastCalculator calculator;
     private final PolicyService policyService;
+    private final PurchaseRequisitionService requisitions;
     private final AuditLogService audit;
     private final AppClock clock;
 
     ForecastService(ItemRepository items, ItemForecastRepository forecasts,
                     DemandQueryRepository queries, ForecastCalculator calculator,
-                    PolicyService policyService, AuditLogService audit, AppClock clock) {
+                    PolicyService policyService, PurchaseRequisitionService requisitions,
+                    AuditLogService audit, AppClock clock) {
         this.items = items;
         this.forecasts = forecasts;
         this.queries = queries;
         this.calculator = calculator;
         this.policyService = policyService;
+        this.requisitions = requisitions;
         this.audit = audit;
         this.clock = clock;
     }
@@ -61,7 +66,7 @@ public class ForecastService {
         if (!items.existsById(itemId)) {
             throw ApiException.notFound("Item", itemId);
         }
-        return recomputeAll().stream()
+        return recomputeAll(false).stream()
                 .filter(f -> f.itemId().equals(itemId))
                 .findFirst()
                 .orElseThrow(() -> ApiException.notFound("Item", itemId));
@@ -69,22 +74,18 @@ public class ForecastService {
 
     /**
      * The reorder-alerts list (API-CONTRACT §5), with {@code purchaseRequisitionId} filled in where
-     * an open purchase requisition exists.
+     * an open purchase requisition exists. Reads only: it reports the requisitions the last
+     * recalculation or nightly refresh drafted, and raises none of its own.
      *
      * @param tab {@code ALL}, {@code ALERT} or {@code OK}; null or blank means ALL
      */
     @Transactional
     public List<ForecastDto> reorderAlerts(String tab) {
-        List<ForecastDto> rows = recomputeAll();
-        Map<String, String> prs = queries.openPurchaseRequisitions();
-
-        List<ForecastDto> out = new ArrayList<>(rows.size());
-        for (ForecastDto row : rows) {
-            if (!matchesTab(row.status(), tab)) {
-                continue;
+        List<ForecastDto> out = new ArrayList<>();
+        for (ForecastDto row : recomputeAll(false)) {
+            if (matchesTab(row.status(), tab)) {
+                out.add(row);
             }
-            String pr = prs.get(row.itemId());
-            out.add(pr == null ? row : row.withPurchaseRequisition(pr));
         }
         return out;
     }
@@ -107,10 +108,13 @@ public class ForecastService {
     // Writes
     // -------------------------------------------------------------------------
 
-    /** The dashboard's Recalculate action. Audited. */
+    /**
+     * The dashboard's Recalculate action. Audited, and one of only two places that drafts or closes
+     * a purchase requisition (the other being the nightly refresh).
+     */
     @Transactional
     public List<ForecastDto> recalculate(CurrentUser actor) {
-        List<ForecastDto> rows = recomputeAll();
+        List<ForecastDto> rows = recomputeAll(true);
         audit.record(actor, "FORECAST_RECALCULATED", "ITEM", "*", summary(rows));
         return rows;
     }
@@ -118,7 +122,7 @@ public class ForecastService {
     /** The nightly refresh. Audited as the system actor. */
     @Transactional
     public List<ForecastDto> recalculateAsSystem() {
-        List<ForecastDto> rows = recomputeAll();
+        List<ForecastDto> rows = recomputeAll(true);
         audit.recordSystem("FORECAST_REFRESHED", "ITEM", "*", summary(rows));
         return rows;
     }
@@ -159,12 +163,20 @@ public class ForecastService {
      *
      * <p>Window counts are fetched in a handful of grouped queries rather than per item, so cost
      * does not grow with the catalogue size.
+     *
+     * @param draftRequisitions true to also draft or close each item's purchase requisition for its
+     *     new status. Only {@link #recalculate} and {@link #recalculateAsSystem} pass true: a read
+     *     refreshes the numbers it reports, but raising a procurement document is a deliberate act,
+     *     never a side effect of someone opening a dashboard.
      */
-    private List<ForecastDto> recomputeAll() {
+    private List<ForecastDto> recomputeAll(boolean draftRequisitions) {
         PolicyDto policy = policyService.current();
         OffsetDateTime now = clock.now();
 
         List<ItemEntity> all = items.findAllByOrderByItemIdAsc();
+        Map<String, String> openPrs = draftRequisitions
+                ? Map.of()
+                : requisitions.openPrNumbersByItem();
 
         Map<String, Integer> stock = queries.stockByItem();
         Map<String, Integer> shortWindow = queries.issuedBetween(
@@ -199,6 +211,16 @@ public class ForecastService {
             row.apply(outcome, now);
             forecasts.save(row);
 
+            // Draft, keep or close this item's purchase requisition for the new status (§5);
+            // on a read, just report the requisition that is already open.
+            String prNumber = draftRequisitions
+                    ? requisitions.reconcile(new PrSnapshot(
+                            id, item.getName(), item.getUnit(), outcome.stock(),
+                            outcome.brWindow(), outcome.brSeason(), outcome.burnRate(),
+                            outcome.basis(), outcome.daysToDepletion(), outcome.triggerDays(),
+                            outcome.status(), outcome.projectedDemand()))
+                    : openPrs.get(id);
+
             // Keep the denormalised mirror in step with observed inventory.
             if (item.getForecastStock() != onHand) {
                 item.setForecastStock(onHand);
@@ -211,7 +233,7 @@ public class ForecastService {
                     outcome.brWindow(), outcome.brSeason(), outcome.burnRate(),
                     outcome.windowDays(), outcome.basis(), outcome.daysToDepletion(),
                     item.getLeadTimeDays(), item.getSafetyBufferDays(), outcome.triggerDays(),
-                    outcome.status(), outcome.projectedDemand(), null));
+                    outcome.status(), outcome.projectedDemand(), prNumber));
         }
         return out;
     }

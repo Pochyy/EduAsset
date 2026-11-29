@@ -81,15 +81,4 @@ class DemandQueryRepository {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    /** The open purchase requisition per item, for the reorder-alerts list. */
-    Map<String, String> openPurchaseRequisitions() {
-        Map<String, String> out = new HashMap<>();
-        jdbc.query("""
-                SELECT item_id, pr_number
-                  FROM purchase_requisitions
-                 WHERE status <> 'SUPERSEDED'
-                """,
-                rs -> { out.put(rs.getString("item_id"), rs.getString("pr_number")); });
-        return out;
-    }
 }

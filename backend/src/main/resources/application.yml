@@ -37,6 +37,8 @@ server:
 
 eduasset:
   zone: Asia/Manila
+  # Printed on the Purchase Requisition form as the requesting unit.
+  requesting-unit: ${REQUESTING_UNIT:WildCat Innovation Labs}
   jwt:
     secret: ${JWT_SECRET:}
     ttl-hours: 8
