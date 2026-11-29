@@ -1,5 +1,6 @@
 package edu.cit.eduasset.common.error;
 
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 
@@ -13,16 +14,29 @@ public class ApiException extends RuntimeException {
     private final HttpStatus status;
     private final String code;
     private final transient Map<String, Object> extra;
+    private final transient List<ApiError.FieldError> fieldErrors;
 
-    public ApiException(HttpStatus status, String code, String message, Map<String, Object> extra) {
+    public ApiException(HttpStatus status, String code, String message, Map<String, Object> extra,
+                        List<ApiError.FieldError> fieldErrors) {
         super(message);
         this.status = status;
         this.code = code;
         this.extra = extra == null ? Map.of() : Map.copyOf(extra);
+        this.fieldErrors = fieldErrors == null ? List.of() : List.copyOf(fieldErrors);
+    }
+
+    public ApiException(HttpStatus status, String code, String message, Map<String, Object> extra) {
+        this(status, code, message, extra, null);
     }
 
     public ApiException(HttpStatus status, String code, String message) {
-        this(status, code, message, null);
+        this(status, code, message, null, null);
+    }
+
+    /** A 400 carrying per-field messages, for cross-field rules the annotations cannot express. */
+    public static ApiException validation(String message, List<ApiError.FieldError> fieldErrors) {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_FAILED, message,
+                null, fieldErrors);
     }
 
     public static ApiException notFound(String what, String id) {
@@ -51,5 +65,9 @@ public class ApiException extends RuntimeException {
 
     public Map<String, Object> extra() {
         return extra;
+    }
+
+    public List<ApiError.FieldError> fieldErrors() {
+        return fieldErrors;
     }
 }
