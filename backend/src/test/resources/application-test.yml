@@ -1,0 +1,27 @@
+# Overrides for integration tests: use embedded Postgres, dev seed, and dummy secrets.
+spring:
+  datasource:
+    url: jdbc:tc:postgresql:17:///eduasset_test   # Testcontainers URL — only used if Docker is available
+    # Fallback: embedded-postgres (io.zonky) handles this via EmbeddedPostgresConfig below.
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+eduasset:
+  zone: Asia/Manila
+  jwt:
+    secret: test-secret-not-for-production
+    ttl-hours: 1
+  supabase:
+    url: http://localhost:9999
+    secret-key: test-key
+    bucket: test-bucket
+    signed-url-ttl-seconds: 60
+  cors:
+    allowed-origins:
+      - http://localhost:5173
+  seed:
+    path: ../../docs/SEED-DATA.json
+    user-password: DevPassword1!
