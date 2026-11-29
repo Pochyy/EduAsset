@@ -46,11 +46,16 @@ class IssuanceServiceImpl implements IssuanceService {
 
     @Override
     @Transactional(propagation = Propagation.REQUIRED)
-    public void record(NewIssuance issuance, CurrentUser actor) {
+    public void record(NewIssuance issuance, String labId, CurrentUser actor) {
         validate(issuance);
 
         if (!items.existsById(issuance.itemId())) {
             throw ApiException.notFound("Item", issuance.itemId());
+        }
+        // Checked rather than left to the foreign key: a bad lab would otherwise arrive as a 500,
+        // and the row is history nothing can correct afterwards.
+        if (labId != null && !labExists(labId)) {
+            throw ApiException.notFound("Lab", labId);
         }
 
         jdbc.update("""
@@ -62,12 +67,24 @@ class IssuanceServiceImpl implements IssuanceService {
                 issuance.quantity(),
                 issuance.assetId(),
                 issuance.lotId(),
-                actor.labId(),
+                labId,
                 issuance.source().name(),
                 actor.userId(),
                 clock.now());
 
-        audit.record(actor, "ITEM_ISSUED", "ITEM", issuance.itemId(), detail(issuance));
+        audit.record(actor, "ITEM_ISSUED", "ITEM", issuance.itemId(), detail(issuance, labId));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void record(NewIssuance issuance, CurrentUser actor) {
+        record(issuance, actor.labId(), actor);
+    }
+
+    private boolean labExists(String labId) {
+        Boolean found = jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM labs WHERE lab_id = ?)", Boolean.class, labId);
+        return Boolean.TRUE.equals(found);
     }
 
     private static void validate(NewIssuance issuance) {
@@ -107,8 +124,11 @@ class IssuanceServiceImpl implements IssuanceService {
         }
     }
 
-    /** The audit log's free-text column: quantity, source and whichever origin applies. */
-    private static String detail(NewIssuance issuance) {
+    /**
+     * The audit log's free-text column: quantity, source, whichever origin applies, and the
+     * destination lab when there is one.
+     */
+    private static String detail(NewIssuance issuance, String labId) {
         StringBuilder sb = new StringBuilder()
                 .append("Issued ").append(issuance.quantity()).append(" x ")
                 .append(issuance.itemId())
@@ -118,6 +138,9 @@ class IssuanceServiceImpl implements IssuanceService {
         }
         if (issuance.lotId() != null) {
             sb.append(" from lot ").append(issuance.lotId());
+        }
+        if (labId != null) {
+            sb.append(" to ").append(labId);
         }
         return sb.append('.').toString();
     }

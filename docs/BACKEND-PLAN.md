@@ -112,7 +112,29 @@ Commit these interfaces as stubs in Phase 0 so each dev can work independently.
 
 - HANDOFF.md says MySQL; SDD and API contract say PostgreSQL on Supabase → use PostgreSQL.
 - `ItemCategory` is `DURABLE | CONSUMABLE` but intake uses `DURABLE_PERIPHERAL`; settle one list.
-- `TURNOVER_EXCEPTION` and `MISMATCH` are written as flags but missing from `AuditFlagType`.
+- ~~`TURNOVER_EXCEPTION` and `MISMATCH` are written as flags but missing from `AuditFlagType`.~~
+  **Settled.** Both were added to `AuditFlagType`, but only `TURNOVER_EXCEPTION` is used.
+  `AuditFlagType.MISMATCH` is **deliberately unused** and nothing creates a flag with it: FR-2.06
+  says a mismatched turnover scan keeps issuance locked and records the scan in the *audit log*,
+  and the SDD pseudocode calls `AuditLog.record` alone; FR-2.10 puts only turnover exceptions in
+  the custodian's audit queue. So a mismatch writes a `MISMATCH` **audit entry** plus its
+  `turnover_scans` row, and raises no flag — `TurnoverIntegrationTest.noAuditFlagForMismatch`
+  pins that. The enum value is kept so the token is not silently reused for something else; remove
+  it only if the queue is ever given a mismatch lane.
+  - Mechanically, that evidence has to outlive the `409`, which would otherwise roll it back with
+    the rest of the transaction. `MismatchRecorder` is `@Transactional(REQUIRES_NEW)` and commits
+    before `TurnoverService.scan` throws. One consequence: it cannot see an uncommitted turnover,
+    so a test that creates a turnover and then provokes a mismatch on it in the same transaction
+    fails the `turnover_id` foreign key. Scan against committed rows.
+- ~~`item_issuances.lab_id` comes from `actor.labId()`, which is null for a `CENTRAL_CUSTODIAN`.~~
+  **Fixed.** `IssuanceService.record` now takes the destination lab explicitly, with the
+  two-argument overload kept for a lab user issuing inside their own lab. Turnover release and
+  partial-return re-issue both pass the lab resolved from the machine
+  (`snapshot(machineId).labId()`), so a custodian-approved release is attributed to the lab the
+  stock went to rather than to nobody. A `labId` naming no lab is rejected before the row is
+  written. See `IssuanceService`'s class Javadoc for which lab each flow should pass — lot issues
+  and replacement issues have the same shape and should pass the lot's or the replaced unit's lab,
+  not the actor's.
 - API-CONTRACT says Module 4 "still describes the old design"; confirm it is current.
 - `RETURNED_EMPTY → RETIRED` (scrapping a spent cartridge) is not in the §3 transition list.
   `UnitStatusService` rejects it with `409 INVALID_STATUS_TRANSITION`. Confirm whether spent
