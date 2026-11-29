@@ -58,11 +58,19 @@
 **Screens served:** Login, Central Dashboard, Reorder Alerts, Requisition Review, Turnover Approval,
 Reconciliation, Audit Queue, Lab Dashboard, Lab Inventory, Supply Requisition, Turnover Scan.
 
+**Shared services owned by Dev A (called by Dev B)**
+- `UnitStatusService`: every inventory-status and health-state change for a unit goes through it.
+  Enforces the API-CONTRACT §3 transitions (`409 INVALID_STATUS_TRANSITION`), and writes a
+  `unit_history` row and an audit entry in the caller's transaction. Slot assignment, slot clearing
+  and condemnation are single methods because the `units` CHECK constraints couple slot and status.
+- `UnitQueryService`: existence, current status/slot snapshot, slot occupancy and the FR-2.11
+  partial-return flag. Called by turnover, reconciliation, incidents, repairs and replacement.
+
 ## Dev B: units, repairs, replacements, AI intake
 
 **Shared services (first, alongside Dev A's platform)**
-- `units` entity + `UnitStatusService` enforcing allowed transitions
-  (`409 INVALID_STATUS_TRANSITION`); Dev A's turnover code calls this
+- `units` entity + the Master Ledger read models (`UnitStatusService` and `UnitQueryService`
+  moved to Dev A; call them, do not re-implement the transition rules)
 - `StorageService` for Supabase Storage (upload with server key, short-lived signed URLs)
 
 **Module 3: units and repairs** (API-CONTRACT §7)
@@ -94,7 +102,7 @@ Report Incident, Work Orders.
 |---|---|---|
 | `AuditLogService`, `CurrentUser`, JWT filter | A | everyone |
 | `AuditFlagService.create(...)` | A | B (replacement rejection) |
-| `UnitStatusService.transition(...)`, `UnitQueryService` | B | A (turnover, reconciliation) |
+| `UnitStatusService` (status, health, slot, condemn), `UnitQueryService` | A | B (incidents, repairs, condemnation, replacement), A (turnover, reconciliation) |
 | `ForecastStockService.adjust(itemId, delta)` | A | B (lot issue, lot intake) |
 | `PdfService` (OpenPDF base) | A | B (condemnation form, labels) |
 
@@ -106,6 +114,18 @@ Commit these interfaces as stubs in Phase 0 so each dev can work independently.
 - `ItemCategory` is `DURABLE | CONSUMABLE` but intake uses `DURABLE_PERIPHERAL`; settle one list.
 - `TURNOVER_EXCEPTION` and `MISMATCH` are written as flags but missing from `AuditFlagType`.
 - API-CONTRACT says Module 4 "still describes the old design"; confirm it is current.
+- `RETURNED_EMPTY → RETIRED` (scrapping a spent cartridge) is not in the §3 transition list.
+  `UnitStatusService` rejects it with `409 INVALID_STATUS_TRANSITION`. Confirm whether spent
+  consumables are ever formally retired, or whether `RETURNED_EMPTY` is their terminal state.
+- `IN_STOCK → RETIRED` (writing off stock that was never issued) is likewise not in §3 and is
+  rejected. Confirm how a damaged never-issued unit leaves the ledger — condemnation via
+  `PUT /condemnations/{id}/decision`, or a new transition.
+- `NEEDS_MAINTENANCE → NEEDS_MAINTENANCE` is rejected as a no-op transition, so a second recurring
+  incident on an already-flagged unit would 409. `POST /incidents` must read
+  `UnitQueryService.snapshot(...)` and skip the health change when it is already
+  `NEEDS_MAINTENANCE`. Confirm that, or decide the service should treat it as idempotent.
+- No §3 edge leaves `NOT_APPLICABLE`, so health changes on consumables are rejected. Confirm no
+  consumable ever acquires a health state.
 
 ## Definition of done per endpoint
 
