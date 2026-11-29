@@ -34,7 +34,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ApiError> handleApi(ApiException ex) {
-        return build(ex.status(), ex.code(), ex.getMessage(), List.of(), ex.extra());
+        return build(ex.status(), ex.code(), ex.getMessage(), ex.fieldErrors(), ex.extra());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
