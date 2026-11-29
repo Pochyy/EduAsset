@@ -139,6 +139,65 @@ class IssuanceServiceTest {
         assertThat(jdbc.queryForMap("SELECT * FROM item_issuances").get("lab_id")).isNull();
     }
 
+    // -------------------------------------------------------------------------
+    // The lab the row is attributed to
+    // -------------------------------------------------------------------------
+
+    /**
+     * The explicit-lab overload exists for flows where the actor's own lab is the wrong answer.
+     * A turnover release is the case that forced it: only a central custodian may release one, and
+     * a custodian has no lab, so attributing the issuance to the actor loses the lab the stock
+     * actually went to.
+     */
+    @Test
+    @DisplayName("an explicit lab is stored even when the actor has none")
+    void explicitLabBeatsACentralActorsNullLab() {
+        issuances.record(NewIssuance.turnover("TNR", "TNR-WIL-2026-002"), "WIL-LAB-3",
+                CENTRAL_USER);
+
+        assertThat(jdbc.queryForMap("SELECT * FROM item_issuances").get("lab_id"))
+                .isEqualTo("WIL-LAB-3");
+    }
+
+    @Test
+    @DisplayName("an explicit lab overrides the actor's own lab")
+    void explicitLabOverridesTheActorsLab() {
+        // LAB_USER is in WIL-LAB-3; the stock went to WIL-LAB-1.
+        issuances.record(NewIssuance.reissue("PLA", "FIL-WIL-2026-015"), "WIL-LAB-1", LAB_USER);
+
+        assertThat(jdbc.queryForMap("SELECT * FROM item_issuances").get("lab_id"))
+                .isEqualTo("WIL-LAB-1");
+    }
+
+    @Test
+    @DisplayName("an explicit null lab is stored as null, not filled in from the actor")
+    void explicitNullLabIsNotFilledIn() {
+        issuances.record(NewIssuance.replacement("DRM", "DRM-WIL-2026-005"), null, LAB_USER);
+
+        assertThat(jdbc.queryForMap("SELECT * FROM item_issuances").get("lab_id")).isNull();
+    }
+
+    @Test
+    @DisplayName("the two-argument overload still falls back to the actor's lab")
+    void twoArgOverloadFallsBackToTheActor() {
+        issuances.record(NewIssuance.lotIssue("A4", 5, "LOT-A4-2026-001"), LAB_USER);
+
+        assertThat(jdbc.queryForMap("SELECT * FROM item_issuances").get("lab_id"))
+                .isEqualTo("WIL-LAB-3");
+    }
+
+    @Test
+    @DisplayName("a lab that does not exist is rejected before the row is written")
+    void unknownLabIsRejected() {
+        assertThatThrownBy(() -> issuances.record(
+                NewIssuance.turnover("TNR", "TNR-WIL-2026-002"), "WIL-LAB-99", CENTRAL_USER))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("WIL-LAB-99");
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM item_issuances", Integer.class))
+                .isZero();
+    }
+
     @Test
     @DisplayName("the reissue factory records a partial-return re-issue")
     void reissueSource() {
