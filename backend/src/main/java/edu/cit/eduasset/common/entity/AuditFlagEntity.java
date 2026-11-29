@@ -67,6 +67,21 @@ public class AuditFlagEntity {
         this.createdAt = OffsetDateTime.now();
     }
 
+    /**
+     * Records the Custodian's review (API-CONTRACT §7). Called once: the audit queue refuses a
+     * second review with a 409, because the note, the reviewer and the timestamp are the record of
+     * who cleared a flagged pattern and overwriting them would erase it.
+     *
+     * <p>The note is stored trimmed, and the ten-character floor is checked by the caller against
+     * the trimmed value so the field error arrives before the DB CHECK constraint does.
+     */
+    public void review(String reviewedBy, OffsetDateTime reviewedAt, String note) {
+        this.reviewed = true;
+        this.reviewedBy = reviewedBy;
+        this.reviewedAt = reviewedAt;
+        this.reviewNote = note;
+    }
+
     public String getId() { return id; }
     public AuditFlagType getType() { return type; }
     public FlagSeverity getSeverity() { return severity; }
@@ -75,4 +90,8 @@ public class AuditFlagEntity {
     public String getMeta() { return meta; }
     public String getDetail() { return detail; }
     public boolean isReviewed() { return reviewed; }
+    public String getReviewNote() { return reviewNote; }
+    public String getReviewedBy() { return reviewedBy; }
+    public OffsetDateTime getReviewedAt() { return reviewedAt; }
+    public OffsetDateTime getCreatedAt() { return createdAt; }
 }

@@ -19,6 +19,13 @@ public final class ErrorCode {
     // §3 / §9 Status
     public static final String INVALID_STATUS_TRANSITION = "INVALID_STATUS_TRANSITION";
 
+    // §7 Audit queue
+    /**
+     * A VARIANCE flag is decided in Requisition Review, not the audit queue (docs/HANDOFF.md).
+     * The 409 carries {@code requisitionId} so the client can link straight to that review.
+     */
+    public static final String VARIANCE_REVIEWED_IN_REQUISITIONS = "VARIANCE_REVIEWED_IN_REQUISITIONS";
+
     // §6 Turnover
     public static final String EMPTY_SLOT = "EMPTY_SLOT";
     public static final String SPENT_UNIT_MISMATCH = "SPENT_UNIT_MISMATCH";
