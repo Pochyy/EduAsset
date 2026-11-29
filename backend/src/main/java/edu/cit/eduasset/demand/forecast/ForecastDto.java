@@ -11,7 +11,8 @@ import java.math.BigDecimal;
  *
  * <p>{@code daysToDepletion} is null when the status is {@code NO_RECENT_USE}; it is serialised as
  * an explicit null rather than omitted, because the contract documents the field as nullable.
- * {@code purchaseRequisitionId} is only present on the reorder-alerts list.
+ * {@code purchaseRequisitionId} is present whenever the item has an open purchase requisition,
+ * which is the case for every alerting item; it is omitted otherwise.
  */
 public record ForecastDto(
         String itemId,
@@ -29,10 +30,4 @@ public record ForecastDto(
         ForecastStatus status,
         int projectedDemand,
         @JsonInclude(JsonInclude.Include.NON_NULL) String purchaseRequisitionId) {
-
-    ForecastDto withPurchaseRequisition(String prNumber) {
-        return new ForecastDto(itemId, name, stock, brWindow, brSeason, burnRate, windowDays, basis,
-                daysToDepletion, leadTimeDays, safetyBufferDays, triggerDays, status,
-                projectedDemand, prNumber);
-    }
 }
