@@ -475,19 +475,30 @@ public class DevSeedLoader implements CommandLineRunner {
     // Audit flags and audit log
     // -------------------------------------------------------------------------
 
+    /**
+     * SEED-DATA.json carries no detection timestamp for a flag, so {@code created_at} is staggered
+     * a minute apart in file order rather than left to the column default: the audit queue is
+     * served newest first, and ten flags sharing one {@code now()} would come back in an order the
+     * database is free to change between calls. The file lists them newest first, so the first flag
+     * gets the latest time.
+     */
     @SuppressWarnings("unchecked")
     private void insertAuditFlags(Map<String, Object> seed) {
-        for (Map<String, Object> f : (List<Map<String, Object>>) seed.get("auditFlags")) {
+        List<Map<String, Object>> flags = (List<Map<String, Object>>) seed.get("auditFlags");
+        OffsetDateTime newest = OffsetDateTime.now();
+        for (int i = 0; i < flags.size(); i++) {
+            Map<String, Object> f = flags.get(i);
             jdbc.update("""
                 INSERT INTO audit_flags (id, type, severity, title, entity_id, meta, detail,
-                    reviewed, review_note, reviewed_by, reviewed_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                    reviewed, review_note, reviewed_by, reviewed_at, created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 f.get("id"), f.get("type"), f.get("severity"), f.get("title"),
                 f.get("entityId"), f.get("meta"), f.get("detail"),
                 f.getOrDefault("reviewed", false),
                 strOrNull(f, "reviewNote"), strOrNull(f, "reviewedBy"),
-                f.get("reviewedAt") != null ? OffsetDateTime.parse((String) f.get("reviewedAt")) : null);
+                f.get("reviewedAt") != null ? OffsetDateTime.parse((String) f.get("reviewedAt")) : null,
+                newest.minusMinutes(i));
         }
     }
 

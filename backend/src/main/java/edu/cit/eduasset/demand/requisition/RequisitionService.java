@@ -183,9 +183,10 @@ public class RequisitionService {
     public RequisitionDto approve(String requisitionId, CurrentUser actor) {
         RequisitionEntity r = loadForDecision(requisitionId, actor);
         r.decide(RequisitionStatus.APPROVED, actor.userId(), clock.now(), null);
-        audit.record(actor, "REQUISITION_APPROVED", "REQUISITION", r.getRequisitionId(),
-                "Approved %s (%s, %s) after review.".formatted(
-                        r.getRequisitionId(), r.getBand(), formatVariance(r)));
+        String decision = "Approved %s (%s, %s) after review.".formatted(
+                r.getRequisitionId(), r.getBand(), formatVariance(r));
+        audit.record(actor, "REQUISITION_APPROVED", "REQUISITION", r.getRequisitionId(), decision);
+        closeVarianceFlag(r, actor, decision);
         return toDto(r);
     }
 
@@ -205,10 +206,27 @@ public class RequisitionService {
 
         RequisitionEntity r = loadForDecision(requisitionId, actor);
         r.decide(RequisitionStatus.REJECTED, actor.userId(), clock.now(), reason);
-        audit.record(actor, "REQUISITION_REJECTED", "REQUISITION", r.getRequisitionId(),
-                "Rejected %s (%s, %s): %s".formatted(
-                        r.getRequisitionId(), r.getBand(), formatVariance(r), reason));
+        String decision = "Rejected %s (%s, %s): %s".formatted(
+                r.getRequisitionId(), r.getBand(), formatVariance(r), reason);
+        audit.record(actor, "REQUISITION_REJECTED", "REQUISITION", r.getRequisitionId(), decision);
+        closeVarianceFlag(r, actor, decision);
         return toDto(r);
+    }
+
+    /**
+     * Closes the audit queue's {@code VARIANCE} flag for this requisition, with the decision as the
+     * review note.
+     *
+     * <p>Submission raises that flag for an {@code ABNORMAL} band (FR-1.13) so the Custodian sees
+     * the anomaly beside the other flagged patterns, but docs/HANDOFF.md routes the decision here:
+     * the audit queue refuses a direct review of a variance flag and points at this requisition.
+     * The decision is therefore what closes it, in the same transaction, so the queue count and the
+     * requisition's status can never disagree.
+     *
+     * <p>A no-op when there is no open flag — a {@code NO_BASELINE} row locks without raising one.
+     */
+    private void closeVarianceFlag(RequisitionEntity r, CurrentUser actor, String decision) {
+        flags.closeOpenFlag(AuditFlagType.VARIANCE, r.getRequisitionId(), actor, decision);
     }
 
     /**
