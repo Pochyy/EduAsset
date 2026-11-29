@@ -47,6 +47,32 @@ public interface UnitQueryService {
     UnitSnapshot snapshot(String assetId);
 
     /**
+     * Returns the units a room is expected to contain: what a reconciliation walk should find
+     * (API-CONTRACT §7, FR-3.26). Ordered by asset ID, so two walks of the same room produce the
+     * same lists.
+     *
+     * <p>Three rules define membership, and each one is a decision worth knowing about:
+     *
+     * <ul>
+     *   <li><b>{@code units.lab_id = roomId}</b> — the room is a lab. A unit whose location names
+     *       no lab, such as {@code KB-0099} at "WIL workstation 2", belongs to no room and comes
+     *       back from a scan as <em>unexpected</em> rather than as somebody else's missing unit.
+     *   <li><b>{@code items.category = 'DURABLE'}</b> — consumables are not walked. A toner
+     *       cartridge lives in a machine slot and is reconciled by turnover, where the slot itself
+     *       is the control. This is why WIL-LAB-3 expects eight units and not the nine the room
+     *       physically holds.
+     *   <li><b>not {@code RETIRED}</b> — a retired unit is <em>expected to be absent</em>.
+     *       Counting one as missing would re-flag every write-off at every future walk.
+     * </ul>
+     *
+     * @param roomId the lab to inspect; an unknown or null room returns an empty list rather than
+     *               throwing, so check the room exists yourself if that distinction matters — the
+     *               reconciliation endpoint does, and 404s on an unknown room
+     * @return the expected units, never null
+     */
+    java.util.List<UnitSnapshot> expectedInRoom(String roomId);
+
+    /**
      * Returns {@code items.partial_return} for the unit's item: true when this unit may come back
      * {@code RETURNED_PARTIAL} (filament spools, FR-2.11) and be re-issued later.
      *

@@ -42,6 +42,12 @@ class AuditFlagServiceImpl implements AuditFlagService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public boolean hasOpenFlag(AuditFlagType type, String entityId) {
+        return repo.findByTypeAndEntityIdAndReviewedFalse(type, entityId).isPresent();
+    }
+
+    @Override
     @Transactional
     public boolean closeOpenFlag(AuditFlagType type, String entityId, CurrentUser actor,
                                  String note) {
