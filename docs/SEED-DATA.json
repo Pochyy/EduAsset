@@ -14,7 +14,8 @@
       "QR labels encode /items/{assetId}; the scanner also accepts a raw asset ID.",
       "Every unit carries issuedEver so replacement candidates can exclude previously issued units.",
       "CD-2026-0019 is a Custodian recommendation; the system does not condemn automatically.",
-      "The lot unit-cost cut-off (500) is a sample SRS placeholder."
+      "The lot unit-cost cut-off (500) is a sample SRS placeholder.",
+      "requisitionBaselines carry H_base and the consumption so far this term, per lab and item; POST /requisitions computes C_t = currentTermVolume + quantity."
     ]
   },
   "term": { "weeksInTerm": 16, "weeksElapsed": 10 },
@@ -31,8 +32,8 @@
   "users": [
     { "id": "usr_01", "name": "Property Custodian", "email": "custodian@cit.edu", "role": "CENTRAL_CUSTODIAN", "portal": "CENTRAL" },
     { "id": "usr_02", "name": "Inventory Staff A", "email": "inventory.staff@cit.edu", "role": "SECOND_APPROVER", "portal": "CENTRAL" },
-    { "id": "usr_03", "name": "WIL Lab Manager", "email": "lab.manager@cit.edu", "role": "LAB_MANAGER", "portal": "LAB" },
-    { "id": "usr_04", "name": "Lab Assistant", "email": "lab.assistant@cit.edu", "role": "LAB_ASSISTANT", "portal": "LAB" },
+    { "id": "usr_03", "name": "WIL Lab Manager", "email": "lab.manager@cit.edu", "role": "LAB_MANAGER", "portal": "LAB", "labId": "WIL-LAB-1" },
+    { "id": "usr_04", "name": "Lab Assistant", "email": "lab.assistant@cit.edu", "role": "LAB_ASSISTANT", "portal": "LAB", "labId": "WIL-LAB-3" },
     { "id": "usr_05", "name": "Campus Technician", "email": "technician@cit.edu", "role": "TECHNICIAN", "portal": null }
   ],
   "items": [
@@ -90,6 +91,26 @@
     { "assetId": "DRM-WIL-2026-005", "itemId": "DRM", "itemName": "Imaging drum unit W1104A", "category": "CONSUMABLE", "location": "Property storeroom", "inventoryStatus": "IN_STOCK", "healthState": "NOT_APPLICABLE", "deliveryRecordId": "DR-102", "deliveryDate": "2026-10-02", "serialNumber": null, "issuedEver": false, "linkedMachineId": null, "slotId": null, "pendingDisbursement": false },
     { "assetId": "FIL-WIL-2026-014", "itemId": "PLA", "itemName": "PLA filament spool 1 kg", "category": "CONSUMABLE", "location": "WIL Lab 1", "inventoryStatus": "IN_USE", "healthState": "NOT_APPLICABLE", "deliveryRecordId": "DR-105", "deliveryDate": "2026-10-10", "serialNumber": null, "issuedEver": true, "linkedMachineId": "WIL-3DP-001", "slotId": "3DP1-SPL1", "pendingDisbursement": false },
     { "assetId": "FIL-WIL-2026-015", "itemId": "PLA", "itemName": "PLA filament spool 1 kg", "category": "CONSUMABLE", "location": "Property storeroom", "inventoryStatus": "IN_STOCK", "healthState": "NOT_APPLICABLE", "deliveryRecordId": "DR-105", "deliveryDate": "2026-10-10", "serialNumber": null, "issuedEver": false, "linkedMachineId": "WIL-3DP-001", "slotId": null, "pendingDisbursement": true }
+  ],
+  "requisitionBaselines": [
+    { "labId": "WIL-LAB-1", "itemId": "TNR", "baselineVolume": 8, "currentTermVolume": 5 },
+    { "labId": "WIL-LAB-1", "itemId": "A4", "baselineVolume": 2, "currentTermVolume": 0 },
+    { "labId": "WIL-LAB-1", "itemId": "PLA", "baselineVolume": 8, "currentTermVolume": 8 },
+    { "labId": "WIL-LAB-1", "itemId": "CTN", "baselineVolume": 16, "currentTermVolume": 10 },
+    { "labId": "WIL-LAB-1", "itemId": "DRM", "baselineVolume": 2, "currentTermVolume": 0 },
+    { "labId": "WIL-LAB-1", "itemId": "THRM", "baselineVolume": 0, "currentTermVolume": 0 },
+    { "labId": "WIL-LAB-2", "itemId": "TNR", "baselineVolume": 8, "currentTermVolume": 5 },
+    { "labId": "WIL-LAB-2", "itemId": "A4", "baselineVolume": 2, "currentTermVolume": 0 },
+    { "labId": "WIL-LAB-2", "itemId": "PLA", "baselineVolume": 8, "currentTermVolume": 8 },
+    { "labId": "WIL-LAB-2", "itemId": "CTN", "baselineVolume": 16, "currentTermVolume": 10 },
+    { "labId": "WIL-LAB-2", "itemId": "DRM", "baselineVolume": 2, "currentTermVolume": 0 },
+    { "labId": "WIL-LAB-2", "itemId": "THRM", "baselineVolume": 0, "currentTermVolume": 0 },
+    { "labId": "WIL-LAB-3", "itemId": "TNR", "baselineVolume": 8, "currentTermVolume": 5 },
+    { "labId": "WIL-LAB-3", "itemId": "A4", "baselineVolume": 2, "currentTermVolume": 0 },
+    { "labId": "WIL-LAB-3", "itemId": "PLA", "baselineVolume": 8, "currentTermVolume": 8 },
+    { "labId": "WIL-LAB-3", "itemId": "CTN", "baselineVolume": 16, "currentTermVolume": 10 },
+    { "labId": "WIL-LAB-3", "itemId": "DRM", "baselineVolume": 2, "currentTermVolume": 0 },
+    { "labId": "WIL-LAB-3", "itemId": "THRM", "baselineVolume": 0, "currentTermVolume": 0 }
   ],
   "requisitions": [
     { "requisitionId": "RQ-1021", "labId": "WIL-LAB-3", "itemId": "A4", "quantity": 10, "unit": "reams", "baselineVolume": 2, "expectedVolume": 1.25, "currentTermVolume": 10, "variancePercent": 700.0, "band": "ABNORMAL", "weeksElapsed": 10, "weeksInTerm": 16, "status": "LOCKED", "requestedAt": "2026-11-19T08:40:00+08:00", "justification": null },

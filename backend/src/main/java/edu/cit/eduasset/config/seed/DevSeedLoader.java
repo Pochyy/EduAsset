@@ -43,6 +43,9 @@ public class DevSeedLoader implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DevSeedLoader.class);
 
+    /** The single term the seed describes; docs/SEED-DATA.json carries week 10 of 16. */
+    static final String CURRENT_TERM_ID = "TERM-2026-S1";
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final PasswordEncoder passwordEncoder;
@@ -90,6 +93,7 @@ public class DevSeedLoader implements CommandLineRunner {
         insertUnits(seed);
         insertMachineSlots(seed);
         insertLots(seed);
+        insertRequisitionBaselines(seed);
         insertRequisitions(seed);
         insertTurnovers(seed);
         insertReplacements(seed);
@@ -160,9 +164,11 @@ public class DevSeedLoader implements CommandLineRunner {
             String portal = (String) u.get("portal");
             // TECHNICIAN has no portal and cannot log in.
             String pwHash = "TECHNICIAN".equals(role) ? null : hash;
+            // Lab users carry their lab: own-lab scoping (POST /requisitions, §5) needs it, and
+            // AuthenticatedUser.canAccessLab treats a null lab as "no lab at all".
             jdbc.update(
-                "INSERT INTO users (id, name, email, password_hash, role, portal) VALUES (?,?,?,?,?,?)",
-                u.get("id"), u.get("name"), u.get("email"), pwHash, role, portal);
+                "INSERT INTO users (id, name, email, password_hash, role, portal, lab_id) VALUES (?,?,?,?,?,?,?)",
+                u.get("id"), u.get("name"), u.get("email"), pwHash, role, portal, u.get("labId"));
         }
     }
 
@@ -200,10 +206,10 @@ public class DevSeedLoader implements CommandLineRunner {
         LocalDate startsOn = LocalDate.now().minusWeeks(weeksElapsed);
         jdbc.update("""
             INSERT INTO terms (term_id, label, starts_on, weeks_in_term, weeks_elapsed_override, is_current)
-            VALUES ('TERM-2026-S1', '2026 First Semester', ?, ?, ?, true)
+            VALUES (?, '2026 First Semester', ?, ?, ?, true)
             ON CONFLICT (term_id) DO NOTHING
             """,
-            startsOn, num(term, "weeksInTerm").intValue(), weeksElapsed);
+            CURRENT_TERM_ID, startsOn, num(term, "weeksInTerm").intValue(), weeksElapsed);
     }
 
     // -------------------------------------------------------------------------
@@ -314,13 +320,42 @@ public class DevSeedLoader implements CommandLineRunner {
     }
 
     // -------------------------------------------------------------------------
+    // Requisition baselines  (H_base and consumption-to-date per lab and item)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Loads {@code lab_item_baselines} (V2), the source POST /requisitions reads H_base and the
+     * term's consumption-to-date from. The figures are the prototype's
+     * {@code labRequisitionCatalog} (src/lib/lab.ts), which is what the recomputed seed variances
+     * in docs/REVISION-2-DELTA.md were derived from.
+     */
+    @SuppressWarnings("unchecked")
+    private void insertRequisitionBaselines(Map<String, Object> seed) {
+        List<Map<String, Object>> rows =
+                (List<Map<String, Object>>) seed.get("requisitionBaselines");
+        if (rows == null) {
+            return;
+        }
+        for (Map<String, Object> b : rows) {
+            jdbc.update("""
+                    INSERT INTO lab_item_baselines
+                        (lab_id, item_id, term_id, baseline_volume, current_term_volume)
+                    VALUES (?,?,?,?,?)
+                    ON CONFLICT DO NOTHING
+                    """,
+                    b.get("labId"), b.get("itemId"), CURRENT_TERM_ID,
+                    num(b, "baselineVolume"), num(b, "currentTermVolume"));
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Requisitions
     // -------------------------------------------------------------------------
 
     @SuppressWarnings("unchecked")
     private void insertRequisitions(Map<String, Object> seed) {
         for (Map<String, Object> r : (List<Map<String, Object>>) seed.get("requisitions")) {
-            String termId = "TERM-2026-S1";
+            String termId = CURRENT_TERM_ID;
             jdbc.update("""
                 INSERT INTO requisitions (requisition_id, lab_id, item_id, term_id, quantity, unit,
                     baseline_volume, expected_volume, current_term_volume, variance_percent, band,

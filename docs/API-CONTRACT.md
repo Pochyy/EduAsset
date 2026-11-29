@@ -206,9 +206,26 @@ moves a `DRAFTED` requisition to `PRINTED`, and returns the same `application/pd
 needs one round trip. A reprint keeps the status and is audited again — each copy taken is its own
 event. `404` when the item has no open requisition; it never drafts one.
 
-### `GET /requisitions?status=` / `GET /requisitions/term-report?term=`
+### `GET /requisitions?status=&page=&size=`
+Returns a page envelope, the shape every paged list endpoint uses:
+
+```json
+{ "content": [ … ], "page": 0, "size": 20, "totalElements": 6, "totalPages": 1 }
+```
+
+`page` is zero-based and defaults to 0; `size` defaults to 20 and is capped at 100 (a larger value
+is clamped, not rejected). `status` is a `RequisitionStatus` token — an unknown value is
+`400 VALIDATION_FAILED`, not an empty page. A lab user's page is scoped to their own lab; the
+`CENTRAL_CUSTODIAN` sees every lab. Newest first.
+
+### `GET /requisitions/term-report?term=`
 The term report returns the counts required by FR-1.16:
 `{ "flagged": 3, "confirmed": 0, "rejected": 1, "pending": 2 }`.
+
+`flagged` counts the requisitions of the term whose band is `ABNORMAL` or `NO_BASELINE` — the ones
+that required a Custodian decision. `pending` are those still `LOCKED`, `confirmed` those
+`APPROVED`, `rejected` those `REJECTED`; the three therefore sum to `flagged`. Defaults to the
+current term. `CENTRAL_CUSTODIAN` only.
 
 ### `POST /requisitions`
 `LAB_ASSISTANT` / `LAB_MANAGER`.
@@ -231,8 +248,12 @@ Bands and status:
 |---|---|---|
 | `E == null` | `NO_BASELINE` | `LOCKED` — manual review, collect-baseline mode |
 | `V <= varianceNormalPct` (including V < 0) | `NORMAL` | `PROCESSED` |
-| `varianceNormalPct < V < varianceLockPct` | `ELEVATED` | `APPROVED` after a justification is supplied |
+| `varianceNormalPct < V < varianceLockPct` | `ELEVATED` | `PROCESSED` — a justification is required; without one, `400 VALIDATION_FAILED` on `justification` |
 | `V >= varianceLockPct` | `ABNORMAL` | `LOCKED` — write `VARIANCE` audit flag |
+
+`APPROVED` is **only** a Custodian decision on a `LOCKED` requisition (FR-1.12, SDD §5.1). An
+elevated request the lab has justified is processed at submission time and never enters the review
+queue; the justification is stored on the row for the term report.
 
 Response: the requisition with `baselineVolume`, `expectedVolume`, `currentTermVolume`,
 `variancePercent` (nullable), `band`, `weeksElapsed`, `weeksInTerm` and `status`.

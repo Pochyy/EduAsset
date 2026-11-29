@@ -24,8 +24,10 @@ class AuditFlagServiceImpl implements AuditFlagService {
         return repo.findByTypeAndEntityIdAndReviewedFalse(type, entityId)
                 .map(AuditFlagEntity::getId)
                 .orElseGet(() -> {
+                    // audit_flags.id is varchar(32): a dashed UUID is 36 characters and is
+                    // rejected by the column, so the hyphens come out. 32 hex digits fit exactly.
                     var flag = new AuditFlagEntity(
-                            UUID.randomUUID().toString(),
+                            UUID.randomUUID().toString().replace("-", ""),
                             type, severity, title, entityId, meta, detail);
                     return repo.save(flag).getId();
                 });
