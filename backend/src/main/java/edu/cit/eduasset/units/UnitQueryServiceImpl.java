@@ -25,6 +25,22 @@ class UnitQueryServiceImpl implements UnitQueryService {
              WHERE u.asset_id = ?
             """;
 
+    /**
+     * The expected contents of a room. Same projection as {@link #SNAPSHOT_SQL} so both can share
+     * {@link #SNAPSHOT_MAPPER}; the predicates are explained on
+     * {@link UnitQueryService#expectedInRoom}. Ordered so repeat walks of a room compare cleanly.
+     */
+    private static final String EXPECTED_IN_ROOM_SQL = """
+            SELECT u.asset_id, u.item_id, u.inventory_status, u.health_state, u.slot_id,
+                   u.lab_id, u.location, i.partial_return
+              FROM units u
+              JOIN items i ON i.item_id = u.item_id
+             WHERE u.lab_id = ?
+               AND i.category = 'DURABLE'
+               AND u.inventory_status <> 'RETIRED'
+             ORDER BY u.asset_id
+            """;
+
     static final RowMapper<UnitSnapshot> SNAPSHOT_MAPPER = (rs, n) -> new UnitSnapshot(
             rs.getString("asset_id"),
             rs.getString("item_id"),
@@ -82,6 +98,15 @@ class UnitQueryServiceImpl implements UnitQueryService {
             throw ApiException.notFound("Unit", assetId);
         }
         return rows.get(0);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UnitSnapshot> expectedInRoom(String roomId) {
+        if (roomId == null) {
+            return List.of();
+        }
+        return jdbc.query(EXPECTED_IN_ROOM_SQL, SNAPSHOT_MAPPER, roomId);
     }
 
     @Override
