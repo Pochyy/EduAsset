@@ -42,6 +42,10 @@ public final class ErrorCode {
     // §8 Intake
     public static final String AI_UNAVAILABLE = "AI_UNAVAILABLE";
 
+    // §9 Photos
+    /** Supabase Storage refused or did not answer an upload or signing request. */
+    public static final String STORAGE_UNAVAILABLE = "STORAGE_UNAVAILABLE";
+
     private ErrorCode() {
     }
 }
