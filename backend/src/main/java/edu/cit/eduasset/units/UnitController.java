@@ -18,9 +18,9 @@ import org.springframework.web.bind.annotation.RestController;
  * API-CONTRACT section 7, the Master Ledger: {@code GET /units}, {@code GET /units/{assetId}},
  * {@code PATCH /units/{assetId}} and {@code POST /units/{assetId}/reprint-qr}.
  *
- * <p>The reads are open to every portal role: lab users pick units when reporting an incident and
- * see their lab's equipment, and the ledger holds no data a lab user may not see. Changes and
- * reprints are {@code CENTRAL_CUSTODIAN} only.
+ * <p>The reads are open to every portal role, but lab users are scoped to their own lab: the list
+ * holds only their lab's units, another lab's unit is 404, and the detail carries no history.
+ * Changes and reprints are {@code CENTRAL_CUSTODIAN} only.
  *
  * <p>{@code POST /units/{assetId}/reissue} lives in the turnover module ({@code ReissueController}).
  */
@@ -41,14 +41,16 @@ public class UnitController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String inventoryStatus,
             @RequestParam(required = false) Integer page,
-            @RequestParam(required = false) Integer size) {
-        return service.list(q, category, inventoryStatus, page, size);
+            @RequestParam(required = false) Integer size,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.list(q, category, inventoryStatus, page, size, actor);
     }
 
     @GetMapping("/{assetId}")
     @PreAuthorize("hasAnyRole('LAB_ASSISTANT', 'LAB_MANAGER', 'CENTRAL_CUSTODIAN', 'SECOND_APPROVER')")
-    public UnitDetailDto detail(@PathVariable String assetId) {
-        return service.detail(assetId);
+    public UnitDetailDto detail(@PathVariable String assetId,
+                                @AuthenticationPrincipal AuthenticatedUser actor) {
+        return service.detail(assetId, actor);
     }
 
     @PatchMapping("/{assetId}")

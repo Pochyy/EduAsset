@@ -18,3 +18,7 @@ dist/
 # Local agent tooling (Impeccable)
 .opencode/
 .impeccable/
+
+# Local secrets (never commit)
+env
+.env
