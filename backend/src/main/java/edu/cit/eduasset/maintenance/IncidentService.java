@@ -101,12 +101,8 @@ public class IncidentService {
                               MultipartFile photo, CurrentUser actor) {
         Report report = validate(assetId, type, recurring, description, photo);
 
-        UnitSnapshot unit = units.snapshot(report.assetId());
-        if (!actor.canAccessLab(unit.labId())) {
-            throw ApiException.forbidden(ErrorCode.FORBIDDEN,
-                    "%s is not in your lab.".formatted(report.assetId()));
-        }
-        requireReportable(unit, report);
+        // Checked here to refuse before uploading, and again under the row lock in record().
+        requireReportable(units.snapshot(report.assetId()), report, actor);
 
         String photoPath = storage.upload(photo, "incidents", photo.getOriginalFilename());
 
@@ -122,7 +118,8 @@ public class IncidentService {
         jdbc.queryForObject("SELECT asset_id FROM units WHERE asset_id = ? FOR UPDATE",
                 String.class, report.assetId());
         UnitSnapshot unit = units.snapshot(report.assetId());
-        requireReportable(unit, report);
+        // Re-check everything, lab access included: the unit may have moved during the upload.
+        requireReportable(unit, report, actor);
 
         OffsetDateTime now = clock.now();
         String incidentId = nextId("incidents", "incident_id", "INC-", 4);
@@ -197,7 +194,11 @@ public class IncidentService {
         return prefix + String.format("%0" + width + "d", next);
     }
 
-    private void requireReportable(UnitSnapshot unit, Report report) {
+    private void requireReportable(UnitSnapshot unit, Report report, CurrentUser actor) {
+        if (!actor.canAccessLab(unit.labId())) {
+            throw ApiException.forbidden(ErrorCode.FORBIDDEN,
+                    "%s is not in your lab.".formatted(unit.assetId()));
+        }
         if (unit.isTerminal()) {
             throw ApiException.conflict(ErrorCode.CONFLICT,
                     "%s is %s and cannot take an incident report.".formatted(unit.assetId(),

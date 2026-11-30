@@ -262,6 +262,20 @@ class IncidentIntegrationTest {
         }
 
         @Test
+        @DisplayName("a unit moved out of the reporter's lab during the upload is 403 and nothing is written")
+        void movedDuringUpload() throws Exception {
+            when(storage.upload(any(), eq("incidents"), any())).thenAnswer(call -> {
+                jdbc.update("UPDATE units SET lab_id = 'WIL-LAB-2' WHERE asset_id = 'WIL-PRN-01'");
+                return PHOTO_PATH;
+            });
+
+            report(assistant, "WIL-PRN-01", "JAM", true, "Paper jams at tray 1 on every duplex job.")
+                    .andExpect(status().isForbidden());
+            assertThat(count("incidents WHERE asset_id = 'WIL-PRN-01'")).isZero();
+            assertThat(health("WIL-PRN-01")).isEqualTo("OPERATIONAL");
+        }
+
+        @Test
         @DisplayName("a condemned unit is 409")
         void condemned() throws Exception {
             unitStatus.condemn("SHR-0003",
