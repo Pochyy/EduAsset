@@ -71,7 +71,12 @@ public class MaintenanceController {
             @AuthenticationPrincipal AuthenticatedUser actor) {
         Set<WorkOrderStatus> statuses = parseStatuses(status);
         Pageable pageable = PageResponse.pageable(page, size, Sort.by("reportedAt").descending());
-        String labId = actor.role() == Role.CENTRAL_CUSTODIAN ? null : actor.labId();
+        boolean allLabs = actor.role() == Role.CENTRAL_CUSTODIAN;
+        String labId = allLabs ? null : actor.labId();
+        if (!allLabs && labId == null) {
+            // Fail closed: a lab account with no lab must never fall through to "every lab".
+            return new PageResponse<>(List.of(), pageable.getPageNumber(), pageable.getPageSize(), 0, 0);
+        }
 
         WorkOrderQuery.Filter filter = new WorkOrderQuery.Filter(statuses, labId);
         long total = workOrders.count(filter);

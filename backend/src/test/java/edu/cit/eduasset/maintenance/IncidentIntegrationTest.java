@@ -98,6 +98,7 @@ class IncidentIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager em;
     @Autowired UnitStatusService unitStatus;
+    @Autowired MaintenanceController controller;
     @MockitoBean StorageService storage;
 
     private String assistant;
@@ -327,6 +328,20 @@ class IncidentIntegrationTest {
         void labScoped() throws Exception {
             list(manager, "").andExpect(jsonPath("$.content[*].workOrderId", contains("WO-0029", "WO-0024")));
             list(assistant, "").andExpect(jsonPath("$.totalElements", is(0)));
+        }
+
+        @Test
+        @DisplayName("a lab user with no lab sees nothing, never every lab (fail closed)")
+        void labUserWithoutLab() {
+            var orphan = new AuthenticatedUser("usr_99", "No Lab", "nolab@cit.edu", Role.LAB_ASSISTANT, null);
+            var context = org.springframework.security.core.context.SecurityContextHolder.getContext();
+            context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                    orphan, null, orphan.getAuthorities()));
+            try {
+                assertThat(controller.list(null, null, 100, orphan).totalElements()).isZero();
+            } finally {
+                org.springframework.security.core.context.SecurityContextHolder.clearContext();
+            }
         }
 
         @Test
