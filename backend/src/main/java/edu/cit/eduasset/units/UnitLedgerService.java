@@ -5,6 +5,7 @@ import edu.cit.eduasset.common.AuditLogService;
 import edu.cit.eduasset.common.CurrentUser;
 import edu.cit.eduasset.common.PageResponse;
 import edu.cit.eduasset.common.enums.InventoryStatus;
+import edu.cit.eduasset.common.enums.Role;
 import edu.cit.eduasset.common.enums.ItemCategory;
 import edu.cit.eduasset.common.error.ApiError;
 import edu.cit.eduasset.common.error.ApiException;
@@ -24,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The Master Ledger endpoints of API-CONTRACT section 7: list, detail, the custodian's
  * {@code PATCH} and the QR reprint.
+ *
+ * <p><b>Lab scoping.</b> Lab users see only units in their own lab, and no history.
  *
  * <p>None of these touch a unit's status, health or slot, so none of them go through
  * {@link UnitStatusService}. {@code PATCH} writes {@code units.serial_number} and
@@ -56,7 +59,7 @@ public class UnitLedgerService {
      */
     @Transactional(readOnly = true)
     public PageResponse<UnitDto> list(String q, String category, String inventoryStatus,
-                                      Integer page, Integer size) {
+                                      Integer page, Integer size, CurrentUser actor) {
         List<ApiError.FieldError> errors = new ArrayList<>();
         ItemCategory categoryFilter = parse(ItemCategory.class, "category", category, errors);
         InventoryStatus statusFilter = parse(InventoryStatus.class, "inventoryStatus", inventoryStatus, errors);
@@ -64,9 +67,14 @@ public class UnitLedgerService {
             throw ApiException.validation("Request validation failed.", errors);
         }
         Pageable pageable = PageResponse.pageable(page, size, Sort.by("assetId"));
+        if (isLabUser(actor) && actor.labId() == null) {
+            // Fail closed: a lab account with no lab must never fall through to "every lab".
+            return new PageResponse<>(List.of(), pageable.getPageNumber(), pageable.getPageSize(), 0, 0);
+        }
         String text = q == null || q.isBlank() ? null : q.trim();
 
-        UnitLedgerQuery.Filter filter = new UnitLedgerQuery.Filter(text, categoryFilter, statusFilter);
+        UnitLedgerQuery.Filter filter = new UnitLedgerQuery.Filter(text, categoryFilter, statusFilter,
+                isLabUser(actor) ? actor.labId() : null);
         long total = query.count(filter);
         List<UnitDto> rows = total == 0
                 ? List.of()
@@ -75,11 +83,32 @@ public class UnitLedgerService {
         return new PageResponse<>(rows, pageable.getPageNumber(), pageable.getPageSize(), total, totalPages);
     }
 
-    /** {@code GET /units/{assetId}}: the row plus its history, oldest first. */
+    /**
+     * {@code GET /units/{assetId}}: the row plus its history, oldest first.
+     *
+     * <p>A lab user gets 404, not 403, for a unit outside their lab, including one in central
+     * storage, so the endpoint cannot be used to probe which asset IDs exist elsewhere. Lab users
+     * also get no {@code history}; see {@link UnitDetailDto}.
+     */
     @Transactional(readOnly = true)
-    public UnitDetailDto detail(String assetId) {
+    public UnitDetailDto detail(String assetId, CurrentUser actor) {
         UnitDto unit = query.find(assetId).orElseThrow(() -> ApiException.notFound("Unit", assetId));
+        if (isLabUser(actor)) {
+            if (unit.labId() == null || !unit.labId().equals(actor.labId())) {
+                throw ApiException.notFound("Unit", assetId);
+            }
+            return new UnitDetailDto(unit, null);
+        }
         return new UnitDetailDto(unit, query.history(assetId));
+    }
+
+    /**
+     * Lab assistants and managers are scoped to their own lab (the rule
+     * {@code GET /labs/{labId}/inventory} and {@code GET /work-orders} apply). Central roles see
+     * every lab and central storage.
+     */
+    private static boolean isLabUser(CurrentUser actor) {
+        return actor.role() == Role.LAB_ASSISTANT || actor.role() == Role.LAB_MANAGER;
     }
 
     /**
@@ -145,7 +174,7 @@ public class UnitLedgerService {
                     message + " (changed from unit " + assetId + ")");
         }
 
-        return detail(assetId);
+        return detail(assetId, actor);
     }
 
     /**

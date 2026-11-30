@@ -78,8 +78,12 @@ class UnitLedgerQuery {
         this.jdbc = jdbc;
     }
 
-    /** The filters of {@code GET /units}; null means "no filter". */
-    record Filter(String q, ItemCategory category, InventoryStatus inventoryStatus) {
+    /**
+     * The filters of {@code GET /units}; null means "no filter".
+     *
+     * @param labId only units in this lab; set for lab users, null for central roles
+     */
+    record Filter(String q, ItemCategory category, InventoryStatus inventoryStatus, String labId) {
     }
 
     /** One page of ledger rows, ordered by asset ID so paging is stable. */
@@ -135,6 +139,10 @@ class UnitLedgerQuery {
         if (filter.inventoryStatus() != null) {
             clauses.add("u.inventory_status = ?");
             args.add(filter.inventoryStatus().name());
+        }
+        if (filter.labId() != null) {
+            clauses.add("u.lab_id = ?");
+            args.add(filter.labId());
         }
         String sql = clauses.isEmpty() ? "" : " WHERE " + String.join(" AND ", clauses);
         return new Where(sql, args);

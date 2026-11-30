@@ -86,6 +86,7 @@ class UnitLedgerIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager em;
+    @Autowired UnitLedgerService ledger;
 
     private String custodian;
     private String assistant;
@@ -217,10 +218,23 @@ class UnitLedgerIntegrationTest {
         }
 
         @Test
-        @DisplayName("lab users can read the ledger; anonymous callers cannot")
-        void access() throws Exception {
-            list(assistant, "").andExpect(status().isOk());
+        @DisplayName("a lab user sees only their own lab's units; anonymous callers are 401")
+        void labScoped() throws Exception {
+            list(assistant, "?size=100")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements", is(9)))
+                    .andExpect(jsonPath("$.content[*].labId", everyItem(is("WIL-LAB-3"))));
+            list(assistant, "?q=WIL-PRN-02").andExpect(jsonPath("$.totalElements", is(0)));
+            list(assistant, "?q=storeroom").andExpect(jsonPath("$.totalElements", is(0)));
             mvc.perform(get("/units")).andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("a lab user with no lab sees nothing, never every lab (fail closed)")
+        void labUserWithoutLab() {
+            var orphan = new edu.cit.eduasset.common.AuthenticatedUser(
+                    "usr_99", "No Lab", "nolab@cit.edu", edu.cit.eduasset.common.enums.Role.LAB_ASSISTANT, null);
+            assertThat(ledger.list(null, null, null, null, 100, orphan).totalElements()).isZero();
         }
     }
 
@@ -231,13 +245,26 @@ class UnitLedgerIntegrationTest {
         @Test
         @DisplayName("returns the unit fields at the top level plus a history array")
         void detail() throws Exception {
-            mvc.perform(get("/units/KB-0007").header("Authorization", "Bearer " + assistant))
+            mvc.perform(get("/units/KB-0007").header("Authorization", "Bearer " + custodian))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.assetId", is("KB-0007")))
                     .andExpect(jsonPath("$.inventoryStatus", is("RETIRED")))
                     .andExpect(jsonPath("$.healthState", is("CONDEMNED_BER")))
                     .andExpect(jsonPath("$.history").isArray())
                     .andExpect(jsonPath("$.unit").doesNotExist());
+        }
+
+        @Test
+        @DisplayName("a lab user gets their own lab's unit without history; any other unit is 404")
+        void labScoped() throws Exception {
+            mvc.perform(get("/units/WIL-PRN-01").header("Authorization", "Bearer " + assistant))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.assetId", is("WIL-PRN-01")))
+                    .andExpect(jsonPath("$.history").doesNotExist());
+            mvc.perform(get("/units/WIL-PRN-02").header("Authorization", "Bearer " + assistant))
+                    .andExpect(status().isNotFound());
+            mvc.perform(get("/units/KB-0150").header("Authorization", "Bearer " + assistant))
+                    .andExpect(status().isNotFound());
         }
 
         @Test
