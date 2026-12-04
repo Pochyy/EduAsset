@@ -32,10 +32,6 @@ export function TopBar({ portal }: TopBarProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-        <span className="hidden items-center rounded-full bg-[#FFF3C4] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-rust-deep xl:inline-flex">
-          Prototype · sample data
-        </span>
-
         <Link
           to={alertsHref(portal)}
           aria-label={`${alerts} alerts`}

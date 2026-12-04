@@ -70,8 +70,6 @@ Semantic green/amber/red are only for status. Text on amber is `on-amber`; text 
 
 - **Top bar** (72px): white, 3px `gold-bright` bottom border, shadow `0 1px 6px rgba(150,110,0,0.12)`.
   - Logo: rounded gold square with the “E” bars and QR dots in `rust-deep`.
-  - “PROTOTYPE · SAMPLE DATA” pill: `#FFF3C4` background, `rust-deep` text, 11px / 600, uppercase,
-    `0.06em`.
   - Bell: 44px round `butter` button; count badge `gold` with `rust-deep` number.
   - User chip: fully rounded `butter`; 32px round `gold` avatar with `rust-deep` initials.
 - **Sidebar** (264px): `linear-gradient(180deg, #FFF7C2 0%, #FFEB70 50%, #FFDF3A 100%)`.
@@ -161,7 +159,7 @@ leaves everything visible.
 - **Location:** the React app lives in `frontend/` (`cd frontend && npm run dev`).
 - **Tokens:** `frontend/src/index.css` (`@theme`, base rules, `.ea-eyebrow`). Do not hard-code hex
   values in screens; the documented exceptions are the shell's sidebar item colours, the gradients,
-  the prototype pill, the viewfinder background and the dashboard's health tiles.
+  the viewfinder background and the dashboard's health tiles.
 - **Components:** `frontend/src/components/ui/` (`Button`, `Card`, `Badge`, `Field`, `Dialog`,
   `Table`, `Tabs`, `MetricStrip`, `EmptyState`, `PageHeader`).
 - **Shell:** `frontend/src/components/layout/` (`TopBar`, `Sidebar`, `nav.ts` group labels) and
