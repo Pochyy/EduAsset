@@ -1,4 +1,4 @@
-import raw from '../../docs/SEED-DATA.json'
+import raw from '../../../docs/SEED-DATA.json'
 import type { SeedData } from '../types'
 
 export const seed = raw as unknown as SeedData

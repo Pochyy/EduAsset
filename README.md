@@ -54,8 +54,10 @@ state and verification record.
 
 ## Run the React app
 
+The React app lives in `frontend/`; `backend/`, `design/` and `docs/` stay at the repository root.
+
 ```powershell
-cd "Project Folder"
+cd frontend
 npm install
 npm run dev
 ```
@@ -74,14 +76,15 @@ No credentials are checked. The session is stored in `localStorage` until you si
 ### Build and preview
 
 ```powershell
+cd frontend
 npm run build
 npm run preview
 ```
 
-`npm run build` runs the TypeScript check, builds the Vite app, and copies `design/` into
-`dist/design/`. `npm run preview` serves the result, normally at
-<http://localhost:4173/>. The static reference is also served during `npm run dev` at
-<http://localhost:5173/design/>.
+`npm run build` runs the TypeScript check, builds the Vite app into `frontend/dist/`, and copies
+the root `design/` folder into `frontend/dist/design/`. `npm run preview` serves the result,
+normally at <http://localhost:4173/>, with the static reference at
+<http://localhost:4173/design/>.
 
 ---
 
@@ -111,24 +114,27 @@ hand-off.
 
 ```text
 .
-├── src/                        # React application
-│   ├── components/
-│   │   ├── brand/              # SVG logo
-│   │   ├── layout/             # AppShell, TopBar, Sidebar, nav config
-│   │   └── ui/                 # Button, Card, Table, Badge, Dialog, Tabs, …
-│   ├── context/                # mock auth, shared app data, toasts
-│   ├── data/                   # seed access, counts, dashboard and forecast data
-│   ├── lib/                    # helpers, lab selectors and page titles
-│   ├── screens/                # all 17 implemented screens
-│   ├── App.tsx                 # routes and role guards
-│   ├── index.css               # Tailwind 4 theme tokens and base styles
-│   ├── main.tsx                # providers and HashRouter
-│   └── types.ts
-├── scripts/copy-design.mjs     # adds design/ to the production build
-├── index.html                  # Vite entry
-├── package.json
-├── vite.config.ts
-├── tsconfig.json
+├── frontend/                   # React application (run npm commands here)
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── brand/          # SVG logo
+│   │   │   ├── layout/         # AppShell, TopBar, Sidebar, nav config
+│   │   │   └── ui/             # Button, Card, Table, Badge, Dialog, Tabs, …
+│   │   ├── context/            # mock auth, shared app data, toasts
+│   │   ├── data/               # seed access, counts, dashboard and forecast data
+│   │   ├── lib/                # helpers, lab selectors and page titles
+│   │   ├── screens/            # all 17 implemented screens
+│   │   ├── App.tsx             # routes and role guards
+│   │   ├── index.css           # Tailwind 4 theme tokens and base styles
+│   │   ├── main.tsx            # providers and HashRouter
+│   │   └── types.ts
+│   ├── public/
+│   ├── scripts/copy-design.mjs # adds ../design/ to the production build
+│   ├── index.html              # Vite entry
+│   ├── package.json
+│   ├── vite.config.ts
+│   └── tsconfig.json
+├── backend/                    # Spring Boot API
 ├── design/
 │   ├── index.html              # static prototype launcher
 │   └── screens/                # 17 approved screens + ONE shared runtime
@@ -149,8 +155,8 @@ hand-off.
 └── README.md
 ```
 
-The React design system lives in `src/index.css` as Tailwind 4 `@theme` tokens and in the shared
-components under `src/components/ui/`. `DESIGN.md` remains the design specification.
+The React design system lives in `frontend/src/index.css` as Tailwind 4 `@theme` tokens and in the shared
+components under `frontend/src/components/ui/`. `DESIGN.md` remains the design specification.
 
 ---
 
@@ -286,7 +292,7 @@ is written back to a database; a page refresh resets in-memory state.
 
 - React 19, TypeScript, Vite 8.
 - React Router 7 with `HashRouter` (safe refresh on static hosting).
-- Tailwind CSS 4 (`@tailwindcss/vite`) with Wildcat tokens in `src/index.css`.
+- Tailwind CSS 4 (`@tailwindcss/vite`) with Wildcat tokens in `frontend/src/index.css`.
 - lucide-react icons.
 - Inter via Google Fonts.
 
@@ -300,14 +306,14 @@ is written back to a database; a page refresh resets in-memory state.
 
 ## Deploy
 
-`npm run build` produces `dist/` for the React app and copies the static reference to `dist/design/`.
+`npm run build` (in `frontend/`) produces `frontend/dist/` and copies the static reference to `frontend/dist/design/`.
 
 For GitHub Pages or any static host:
 
-1. Set the repository's Pages source to the built output, or publish `dist/` to a `gh-pages` branch.
+1. Set the repository's Pages source to the built output, or publish `frontend/dist/` to a `gh-pages` branch.
 2. Open the site root; the app routes through `#/…`, so deep links refresh safely.
 3. The approved static screens remain available at `/design/`.
-4. `vite.config.ts` uses `base: './'`, so the build works from a project subpath without further
+4. `frontend/vite.config.ts` uses `base: './'`, so the build works from a project subpath without further
    configuration.
 
 ---
