@@ -222,10 +222,11 @@ export function MasterLedger() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'Central', href: '/central/dashboard' },
-          { label: 'Units & assets' },
+          { label: 'Central Portal', href: '/central/dashboard' },
+          { label: 'Module 3 · Units & Assets' },
           { label: 'Master Ledger' },
         ]}
+        eyebrow="Module 3 · Unit lifecycle integrity"
         title="Master property & supply ledger"
         description="One unit, one record, one QR code. Inventory status and health state are tracked separately."
         actions={

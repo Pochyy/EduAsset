@@ -361,10 +361,11 @@ export function ReceiveItems() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'Central', href: '/central/dashboard' },
-          { label: 'Intake' },
+          { label: 'Central Portal', href: '/central/dashboard' },
+          { label: 'Module 4 · Intake' },
           { label: 'Receive New Items' },
         ]}
+        eyebrow="Module 4 · AI-assisted item intake"
         title="Receive new items"
         description="The AI suggests the item name and category from a photo. You confirm it and type the quantity. Units get one record and QR code each; low-value consumables that are not returned are recorded as a quantity lot."
       />

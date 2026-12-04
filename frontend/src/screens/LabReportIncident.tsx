@@ -167,10 +167,11 @@ export function LabReportIncident() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'WIL Lab', href: '/lab/dashboard' },
+          { label: 'WIL Lab Portal', href: '/lab/dashboard' },
           { label: 'Equipment' },
           { label: 'Report Incident' },
         ]}
+        eyebrow="Module 3 · Incident reporting"
         title="Report a defect, jam or broken item"
         description="Scan the item’s QR code, describe what happened and attach a photo. Staff inspect it and decide whether to repair or retire it."
       />

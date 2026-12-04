@@ -61,9 +61,10 @@ export function LabDashboard() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'WIL Lab', href: '/lab/dashboard' },
+          { label: 'WIL Lab Portal', href: '/lab/dashboard' },
           { label: 'Dashboard' },
         ]}
+        eyebrow="WildCat Innovation Labs · WIL Lab Custodian Portal"
         title="Lab dashboard"
         description="Your machines, supplies and requests at a glance."
       />

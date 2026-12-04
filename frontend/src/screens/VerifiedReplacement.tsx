@@ -242,10 +242,11 @@ export function VerifiedReplacement() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'Central', href: '/central/dashboard' },
-          { label: 'Units & assets' },
+          { label: 'Central Portal', href: '/central/dashboard' },
+          { label: 'Module 3 · Units & Assets' },
           { label: 'Replacements' },
         ]}
+        eyebrow="Module 3 · Verified replacement"
         title={`Replacement ${replacement?.replacementId ?? 'RR-0043'}`}
         description={`Requested by ${replacement?.requester ?? 'WIL Lab Assistant'} on ${formatShortDate(
           replacement?.requestedAt ?? requestDate,

@@ -159,10 +159,11 @@ export function AuditQueue() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'Central', href: '/central/dashboard' },
-          { label: 'Units & assets' },
+          { label: 'Central Portal', href: '/central/dashboard' },
+          { label: 'Module 3 · Units & Assets' },
           { label: 'Audit Queue' },
         ]}
+        eyebrow="Module 3 · Integrity monitoring"
         title="Audit queue"
         description="Suspicious patterns, rejected attempts, turnover exceptions, reconciliation discrepancies and dormant assets that need a custodian’s review."
       />

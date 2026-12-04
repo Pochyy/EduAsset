@@ -102,10 +102,11 @@ export function LabWorkOrders() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'WIL Lab', href: '/lab/dashboard' },
+          { label: 'WIL Lab Portal', href: '/lab/dashboard' },
           { label: 'Equipment' },
           { label: 'Work Orders' },
         ]}
+        eyebrow="Module 3 · Work orders"
         title="Work orders"
         description="Service tickets and repair decisions for equipment you reported."
         actions={

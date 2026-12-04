@@ -14,12 +14,16 @@ import { MetricStrip } from '../components/ui/MetricStrip'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Table, TBody, TD, TH, THead, TR, TableWrap } from '../components/ui/Table'
 
+// Health colors: operational, needs maintenance, under repair (rust), condemned (muted).
 const healthBar = {
-  success: 'bg-success',
-  warning: 'bg-warning',
-  danger: 'bg-danger',
-  neutral: 'bg-neutral-text',
+  success: 'bg-success-line',
+  warning: 'bg-warning-line',
+  danger: 'bg-rust',
+  neutral: 'bg-muted',
 } as const
+
+const modulePill =
+  'inline-flex items-center rounded-full bg-butter px-2 py-[3px] text-[11px] font-semibold leading-tight text-rust'
 
 export function CentralDashboard() {
   usePageTitle('Central · Dashboard')
@@ -189,9 +193,10 @@ export function CentralDashboard() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'Central', href: '/central/dashboard' },
+          { label: 'Central Portal', href: '/central/dashboard' },
           { label: 'Dashboard' },
         ]}
+        eyebrow="Overview · WildCat Innovation Labs"
         title="Custodianship dashboard"
         description="What needs a decision today across all four modules."
         actions={
@@ -222,7 +227,7 @@ export function CentralDashboard() {
         <Card className="flex min-w-0 flex-col gap-3.5 p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-bold tracking-[-0.01em] text-ink">Needs your action</h2>
-            <span className="text-xs font-medium tabular-nums text-muted">
+            <span className={cn(modulePill, 'tabular-nums')}>
               {dashboardActions.length} open
             </span>
           </div>
@@ -232,7 +237,7 @@ export function CentralDashboard() {
                 key={task.id}
                 className="flex items-center gap-3 border-t border-line-soft py-3 first:border-t-0 first:pt-0"
               >
-                <span className="w-7 shrink-0 font-mono text-[11px] font-medium text-warm-muted">
+                <span className={cn(modulePill, 'shrink-0')}>
                   {task.module}
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -278,22 +283,23 @@ export function CentralDashboard() {
             ))}
           </div>
 
-          <div className="flex flex-col">
+          <div className="grid grid-cols-2 gap-2.5">
             {health.map((entry) => (
               <div
                 key={entry.label}
-                className="flex items-center gap-2.5 border-t border-line-soft py-2.5 first:border-t-0 first:pt-0 last:pb-0"
+                className="flex items-start gap-2.5 rounded-control border border-line-soft bg-butter-soft px-3.5 py-3"
               >
                 <span
                   aria-hidden="true"
-                  className={cn('h-2.5 w-2.5 shrink-0 rounded-full', healthBar[entry.tone])}
+                  className={cn('mt-2 h-2.5 w-2.5 shrink-0 rounded-full', healthBar[entry.tone])}
                 />
-                <span className="flex-1 text-[13px] text-ink">{entry.label}</span>
-                <span className="text-[11px] tabular-nums text-muted">
-                  {Math.round((entry.value / healthTotal) * 100)}%
-                </span>
-                <span className="w-6 text-right text-[15px] font-semibold tabular-nums text-ink">
-                  {entry.value}
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span className="text-[22px] font-bold leading-none tabular-nums text-ink">
+                    {entry.value}
+                  </span>
+                  <span className="text-xs leading-snug text-muted">
+                    {entry.label} · {Math.round((entry.value / healthTotal) * 100)}%
+                  </span>
                 </span>
               </div>
             ))}

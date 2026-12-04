@@ -237,10 +237,11 @@ export function TurnoverApproval() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'Central', href: '/central/dashboard' },
-          { label: 'Turnover' },
+          { label: 'Central Portal', href: '/central/dashboard' },
+          { label: 'Module 2 · Turnover' },
           { label: 'Turnover Approval' },
         ]}
+        eyebrow="Module 2 · 1-to-1 turnover accountability"
         title="Turnover approval & disbursement"
         description="A new unit is released only when the spent unit in its machine slot is returned, or when you approve a logged exception."
       />

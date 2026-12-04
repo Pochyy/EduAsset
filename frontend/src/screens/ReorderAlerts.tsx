@@ -218,9 +218,11 @@ export function ReorderAlerts() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'Central', href: '/central/dashboard' },
+          { label: 'Central Portal', href: '/central/dashboard' },
+          { label: 'Module 1 · Demand' },
           { label: 'Reorder Alerts' },
         ]}
+        eyebrow="Module 1 · Predictive consumable demand"
         title="Reorder lead-time & depletion alerts"
         description="BR = max(BR_w, BR_season) · BR_w uses a 14-day window, or 42 days for low-volume items · D = stock ÷ BR · alert when D ≤ lead time + safety buffer."
         actions={

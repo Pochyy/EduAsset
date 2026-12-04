@@ -152,10 +152,11 @@ export function Reconciliation() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'Central', href: '/central/dashboard' },
-          { label: 'Units & assets' },
+          { label: 'Central Portal', href: '/central/dashboard' },
+          { label: 'Module 3 · Units & Assets' },
           { label: 'Reconciliation' },
         ]}
+        eyebrow="Module 3 · Integrity monitoring"
         title="Periodic reconciliation"
         description="Scan every unit in a room. The system compares the scans with the ledger and flags missing or unexpected asset IDs."
       />

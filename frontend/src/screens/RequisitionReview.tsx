@@ -189,10 +189,11 @@ export function RequisitionReview() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'Central', href: '/central/dashboard' },
-          { label: 'Demand' },
+          { label: 'Central Portal', href: '/central/dashboard' },
+          { label: 'Module 1 · Demand' },
           { label: 'Requisition Review' },
         ]}
+        eyebrow="Module 1 · Consumption variance"
         title="Requisition review"
         description={`V = ((C_t − E) ÷ E) × 100, where E = Hbase × week ${data.term.weeksElapsed} ÷ ${data.term.weeksInTerm} · ≤ +${policy.varianceNormalPct}% auto-processed · +${policy.varianceNormalPct}% to +${policy.varianceLockPct}% needs justification · ≥ +${policy.varianceLockPct}% or no baseline is locked for review.`}
         actions={

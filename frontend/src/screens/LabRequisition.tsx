@@ -215,10 +215,11 @@ export function LabRequisition() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'WIL Lab', href: '/lab/dashboard' },
+          { label: 'WIL Lab Portal', href: '/lab/dashboard' },
           { label: 'Supplies' },
           { label: 'Supply Requisition' },
         ]}
+        eyebrow="Module 1 · Digital supply requisition"
         title="Request supplies"
         description={`Your request is compared with the pro-rated expected volume at week ${data.term.weeksElapsed} of ${data.term.weeksInTerm}, using this lab’s historical baseline.`}
       />

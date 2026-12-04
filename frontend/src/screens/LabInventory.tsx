@@ -251,10 +251,11 @@ export function LabInventory() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'WIL Lab', href: '/lab/dashboard' },
+          { label: 'WIL Lab Portal', href: '/lab/dashboard' },
           { label: 'Equipment' },
           { label: 'Lab Inventory' },
         ]}
+        eyebrow="Modules 2 & 3 · Lab inventory"
         title="Lab inventory & equipment status"
         description="Every unit registered to your lab, which consumable is active in each machine slot, low-value lots and each machine’s health."
       />

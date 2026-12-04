@@ -336,10 +336,11 @@ export function RepairBer() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'Central', href: '/central/dashboard' },
-          { label: 'Units & assets' },
+          { label: 'Central Portal', href: '/central/dashboard' },
+          { label: 'Module 3 · Units & Assets' },
           { label: 'Repair & BER' },
         ]}
+        eyebrow="Module 3 · BER decision support & condemnation"
         title="Repair & Beyond Economic Repair"
         description={`BER = ((cumulative repair costs + pending quote) ÷ current replacement cost) × 100 · below ${threshold}% repair is approved · ${threshold}% or higher requires a Custodian condemnation decision.`}
       />

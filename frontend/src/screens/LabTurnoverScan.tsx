@@ -403,10 +403,11 @@ export function LabTurnoverScan() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: 'WIL Lab', href: '/lab/dashboard' },
+          { label: 'WIL Lab Portal', href: '/lab/dashboard' },
           { label: 'Supplies' },
           { label: 'Turnover Scan' },
         ]}
+        eyebrow="Module 2 · 1-to-1 turnover"
         title="Turnover scan"
         description="Scan the spent unit in a machine slot before a new cartridge, drum or spool is released."
       />
