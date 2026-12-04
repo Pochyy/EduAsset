@@ -16,11 +16,7 @@ interface TabsProps {
 
 export function Tabs({ tabs, value, onChange, ariaLabel, className }: TabsProps) {
   return (
-    <div
-      role="tablist"
-      aria-label={ariaLabel}
-      className={cn('flex flex-wrap gap-x-6 border-b border-line', className)}
-    >
+    <div role="tablist" aria-label={ariaLabel} className={cn('flex flex-wrap gap-2', className)}>
       {tabs.map((tab) => {
         const active = tab.id === value
         return (
@@ -31,18 +27,18 @@ export function Tabs({ tabs, value, onChange, ariaLabel, className }: TabsProps)
             aria-selected={active}
             onClick={() => onChange(tab.id)}
             className={cn(
-              'inline-flex min-h-11 items-center gap-2 border-b-2 px-0.5 text-[13px] font-medium transition-colors',
+              'inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-[13px] font-semibold transition-colors',
               active
-                ? 'border-ink text-ink'
-                : 'border-transparent text-muted hover:border-line hover:text-ink',
+                ? 'border-amber bg-amber text-on-amber'
+                : 'border-line bg-surface text-ink hover:bg-butter-soft',
             )}
           >
             {tab.label}
             {tab.count !== undefined ? (
               <span
                 className={cn(
-                  'text-[11px] font-medium leading-none tabular-nums',
-                  active ? 'text-rust' : 'text-muted',
+                  'min-w-[22px] rounded-full px-1.5 py-0.5 text-center text-[11px] font-bold leading-none tabular-nums',
+                  active ? 'bg-gold text-rust-deep' : 'bg-neutral-bg text-neutral-text',
                 )}
               >
                 {tab.count}

@@ -346,7 +346,7 @@ export function RepairBer() {
 
       <div className="grid gap-5 xl:grid-cols-[1fr_2fr] xl:items-start">
         <Card className="flex flex-col gap-3 p-5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             Durable assets
           </h2>
           <div className="flex flex-col gap-2.5">
@@ -459,7 +459,7 @@ export function RepairBer() {
             <Card className="flex flex-col gap-4 p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="flex flex-col gap-0.5">
-                  <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+                  <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
                     Condemnation recommendation
                   </h2>
                   <span className="text-[13px] text-muted">
@@ -517,7 +517,7 @@ export function RepairBer() {
 
           {!condemned && !recommendation ? (
             <Card className="flex flex-col gap-4 p-5">
-              <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+              <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
                 Log repair quote
               </h2>
 
@@ -647,7 +647,7 @@ export function RepairBer() {
 
           {recommendationOverridden ? (
             <Card className="flex flex-col gap-3 p-5">
-              <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+              <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
                 Repair after override
               </h2>
               <p className="text-[13px] leading-relaxed text-muted">

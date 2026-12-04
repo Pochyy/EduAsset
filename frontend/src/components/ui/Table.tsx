@@ -8,7 +8,7 @@ import { cn } from '../../lib/utils'
 export function TableWrap({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('relative overflow-x-auto rounded-card bg-surface', className)}
+      className={cn('relative overflow-x-auto rounded-[10px] border border-line bg-surface', className)}
       {...props}
     />
   )
@@ -24,7 +24,7 @@ export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>)
 }
 
 export function THead({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn('bg-butter-soft', className)} {...props} />
+  return <thead className={cn('bg-butter', className)} {...props} />
 }
 
 export function TBody({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
@@ -49,7 +49,7 @@ export function TH({ numeric = false, className, ...props }: ThProps) {
     <th
       scope="col"
       className={cn(
-        'whitespace-nowrap border-b border-line px-4 py-3 text-xs font-medium text-rust',
+        'whitespace-nowrap border-b border-line px-3.5 py-3 text-xs font-semibold text-rust',
         numeric ? 'text-right' : 'text-left',
         className,
       )}
@@ -66,7 +66,7 @@ export function TD({ numeric = false, className, ...props }: TdProps) {
   return (
     <td
       className={cn(
-        'px-4 py-3 align-middle',
+        'px-3.5 py-3 align-middle',
         numeric && 'whitespace-nowrap text-right tabular-nums',
         className,
       )}

@@ -282,7 +282,7 @@ export function LabReportIncident() {
         </Card>
 
         <Card className="flex flex-col gap-3 p-5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             What happens next
           </h2>
           <ol className="m-0 flex list-decimal flex-col gap-2.5 pl-5 text-[13px] leading-relaxed text-ink">

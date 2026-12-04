@@ -376,7 +376,7 @@ export function MasterLedger() {
 
       <Card className="flex flex-col gap-3 p-5">
         <div className="flex flex-col gap-0.5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             Low-value consumable lots
           </h2>
           <p className="text-[13px] leading-relaxed text-muted">

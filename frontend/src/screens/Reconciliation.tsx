@@ -245,7 +245,7 @@ export function Reconciliation() {
       {phase === 'scan' ? (
         <Card className="flex flex-col gap-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+            <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
               Scanning {room}
             </h2>
             <span className="text-[13px] font-medium text-neutral-text">
@@ -383,7 +383,7 @@ export function Reconciliation() {
 
       {phase === 'done' ? (
         <Card className="flex flex-col gap-4 p-5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             Reconciliation result · {room}
           </h2>
 

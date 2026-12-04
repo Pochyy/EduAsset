@@ -8,7 +8,7 @@ const toneStyles: Record<BadgeTone, string> = {
   warning: 'bg-warning-bg text-warning',
   danger: 'bg-danger-bg text-danger',
   neutral: 'bg-neutral-bg text-neutral-text',
-  info: 'bg-butter-soft text-rust',
+  info: 'bg-butter text-rust',
 }
 
 interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
@@ -19,7 +19,7 @@ export function Badge({ tone = 'neutral', className, ...props }: BadgeProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium leading-none',
+        'inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-[3px] text-[11px] font-semibold leading-tight tracking-[0.02em]',
         toneStyles[tone],
         className,
       )}

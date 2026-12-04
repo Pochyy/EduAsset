@@ -221,7 +221,7 @@ export function CentralDashboard() {
       <div className="grid gap-5 xl:grid-cols-2">
         <Card className="flex min-w-0 flex-col gap-3.5 p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Needs your action</h2>
+            <h2 className="text-base font-bold tracking-[-0.01em] text-ink">Needs your action</h2>
             <span className="text-xs font-medium tabular-nums text-muted">
               {dashboardActions.length} open
             </span>
@@ -257,7 +257,7 @@ export function CentralDashboard() {
         </Card>
 
         <Card className="flex min-w-0 flex-col gap-3.5 p-5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             Durable equipment health
           </h2>
           <p className="text-[13px] leading-relaxed text-muted">
@@ -316,7 +316,7 @@ export function CentralDashboard() {
       <div className="grid gap-5 xl:grid-cols-2">
         <Card className="flex min-w-0 flex-col gap-3.5 p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Depletion outlook</h2>
+            <h2 className="text-base font-bold tracking-[-0.01em] text-ink">Depletion outlook</h2>
             <Link
               to="/central/alerts"
               className="inline-flex min-h-11 items-center text-[13px] font-medium text-rust transition-colors hover:text-rust-deep"
@@ -359,7 +359,7 @@ export function CentralDashboard() {
         </Card>
 
         <Card className="flex min-w-0 flex-col gap-3.5 p-5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             Recent activity (audit log)
           </h2>
           <ol className="m-0 flex list-none flex-col p-0">

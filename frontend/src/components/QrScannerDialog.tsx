@@ -164,7 +164,7 @@ export function QrScannerDialog({
       }
     >
       <div className="flex flex-col gap-4">
-        <div className="relative flex h-[280px] items-center justify-center overflow-hidden rounded-card border-2 border-[#2A2418] bg-ink">
+        <div className="relative flex h-[280px] items-center justify-center overflow-hidden rounded-card border-2 border-gold bg-[#3A2A00]">
           <video
             ref={videoRef}
             muted

@@ -37,7 +37,7 @@ export function Dialog({ open, onClose, title, eyebrow, children, footer, classN
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(60,40,0,0.5)] p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -49,16 +49,16 @@ export function Dialog({ open, onClose, title, eyebrow, children, footer, classN
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cn(
-          'ea-dialog-in max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-[14px] bg-surface p-6 shadow-[0_24px_48px_rgba(90,55,0,0.18)] focus:outline-none',
+          'ea-dialog-in max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl bg-surface p-6 shadow-[0_24px_48px_rgba(90,55,0,0.25)] focus:outline-none',
           className,
         )}
       >
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-1">
             {eyebrow ? (
-              <p className="text-xs font-medium text-rust">{eyebrow}</p>
+              <p className="ea-eyebrow">{eyebrow}</p>
             ) : null}
-            <h2 id={titleId} className="text-xl font-semibold tracking-[-0.02em] text-ink">
+            <h2 id={titleId} className="text-xl font-bold tracking-[-0.02em] text-ink">
               {title}
             </h2>
           </div>
@@ -66,7 +66,7 @@ export function Dialog({ open, onClose, title, eyebrow, children, footer, classN
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-neutral-text transition-colors hover:bg-paper"
+            className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-neutral-text transition-colors hover:bg-butter-soft"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>

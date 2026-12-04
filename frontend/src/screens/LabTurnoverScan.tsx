@@ -461,14 +461,14 @@ export function LabTurnoverScan() {
 
       <div className="grid gap-5 xl:grid-cols-2 xl:items-start">
         <Card className="flex flex-col gap-4 p-5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             Webcam scanner
           </h2>
 
           <div
             role="img"
             aria-label="Webcam viewfinder"
-            className="relative flex h-[280px] items-center justify-center rounded-card border-2 border-[#2A2418] bg-ink text-butter"
+            className="relative flex h-[280px] items-center justify-center rounded-card border-2 border-gold bg-[#3A2A00] text-butter"
           >
             <span className="absolute left-5 top-5 h-9 w-9 rounded-tl-md border-l-[5px] border-t-[5px] border-amber" />
             <span className="absolute right-5 top-5 h-9 w-9 rounded-tr-md border-r-[5px] border-t-[5px] border-amber" />
@@ -632,7 +632,7 @@ export function LabTurnoverScan() {
         </Card>
 
         <Card className="flex flex-col gap-4 p-5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">Scan result</h2>
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">Scan result</h2>
 
           {!result ? (
             <p className="text-[13px] leading-relaxed text-muted">
@@ -690,7 +690,7 @@ export function LabTurnoverScan() {
       {!activeUnit && !openTurnover && slotConfig.suggestedNewUnitId ? (
         <Card className="flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-0.5">
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+            <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
               Request a turnover exception
             </h2>
             <p className="text-[13px] leading-relaxed text-muted">
@@ -770,7 +770,7 @@ export function LabTurnoverScan() {
 
       {log.length > 0 ? (
         <Card className="flex flex-col gap-2 p-5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             Scan audit trail
           </h2>
           {log.map((entry, index) => (

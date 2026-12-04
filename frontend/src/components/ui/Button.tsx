@@ -15,11 +15,11 @@ export function buttonStyles(
     size === 'sm' && 'min-h-11 px-3 text-[13px]',
     size === 'icon' && 'h-11 w-11',
     variant === 'primary' &&
-      'border border-amber-press bg-amber text-ink hover:bg-amber-hover active:bg-amber-press',
+      'bg-amber text-on-amber hover:bg-amber-hover active:bg-amber-press',
     variant === 'secondary' &&
-      'border border-amber-press bg-surface text-ink hover:bg-butter-soft',
+      'border-[1.5px] border-rust bg-surface text-rust hover:bg-butter-soft',
     variant === 'ghost' && 'text-rust hover:bg-butter-soft',
-    variant === 'danger' && 'bg-danger text-white hover:bg-[#9a1f19]',
+    variant === 'danger' && 'bg-danger text-white hover:bg-danger/90',
     className,
   )
 }

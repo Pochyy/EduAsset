@@ -226,7 +226,7 @@ export function LabRequisition() {
       <div className="grid gap-5 xl:grid-cols-[1.35fr_1fr] xl:items-start">
         <Card className="p-5">
           <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+            <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
               New requisition · WIL Lab 3
             </h2>
 
@@ -353,7 +353,7 @@ export function LabRequisition() {
         </Card>
 
         <Card className="flex flex-col gap-3 p-5">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             This term’s requests
           </h2>
           <ul className="m-0 flex list-none flex-col p-0">

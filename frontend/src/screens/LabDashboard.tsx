@@ -95,7 +95,7 @@ export function LabDashboard() {
 
       <Card className="flex flex-col gap-4 p-5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             Machines &amp; active consumables
           </h2>
           <Link
@@ -154,7 +154,7 @@ export function LabDashboard() {
       <div className="grid gap-5 xl:grid-cols-2">
         <Card className="flex flex-col gap-3 p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+            <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
               My requisitions
             </h2>
             <Link
@@ -191,7 +191,7 @@ export function LabDashboard() {
 
         <Card className="flex flex-col gap-3 p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">
+            <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
               Open work orders
             </h2>
             <Link

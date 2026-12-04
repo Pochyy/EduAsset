@@ -9,43 +9,58 @@ export interface Crumb {
 
 interface PageHeaderProps {
   breadcrumbs: Crumb[]
+  /** Module label shown above the title, rendered uppercase. */
+  eyebrow?: string
   title: string
   description?: string
   actions?: ReactNode
   className?: string
 }
 
-export function PageHeader({ breadcrumbs, title, description, actions, className }: PageHeaderProps) {
+export function PageHeader({
+  breadcrumbs,
+  eyebrow,
+  title,
+  description,
+  actions,
+  className,
+}: PageHeaderProps) {
   return (
     <header className={cn('flex flex-col gap-3', className)}>
       <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-[13px]">
-        {breadcrumbs.map((crumb, index) => (
-          <span key={`${crumb.label}-${index}`} className="inline-flex items-center gap-1.5">
-            {index > 0 ? (
-              <span aria-hidden="true" className="text-butter-line">
-                /
-              </span>
-            ) : null}
-            {crumb.href ? (
-              <Link to={crumb.href} className="text-muted transition-colors hover:text-rust">
-                {crumb.label}
-              </Link>
-            ) : (
-              <span className={index === breadcrumbs.length - 1 ? 'font-medium text-ink' : 'text-muted'}>
-                {crumb.label}
-              </span>
-            )}
-          </span>
-        ))}
+        {breadcrumbs.map((crumb, index) => {
+          const tone = index === 0 ? 'text-muted' : 'text-ink'
+          return (
+            <span key={`${crumb.label}-${index}`} className="inline-flex items-center gap-1.5">
+              {index > 0 ? (
+                <span aria-hidden="true" className="text-muted">
+                  /
+                </span>
+              ) : null}
+              {crumb.href ? (
+                <Link to={crumb.href} className={cn(tone, 'transition-colors hover:text-rust')}>
+                  {crumb.label}
+                </Link>
+              ) : (
+                <span
+                  className={cn(tone, index === breadcrumbs.length - 1 && index > 0 && 'font-medium')}
+                >
+                  {crumb.label}
+                </span>
+              )}
+            </span>
+          )
+        })}
       </nav>
 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1.5">
-          <h1 className="text-[clamp(26px,2.4vw,30px)] font-semibold leading-tight tracking-[-0.02em] text-ink">
+          {eyebrow ? <p className="ea-eyebrow">{eyebrow}</p> : null}
+          <h1 className="text-[clamp(22px,2.4vw,28px)] font-bold leading-tight tracking-[-0.02em] text-ink">
             {title}
           </h1>
           {description ? (
-            <p className="max-w-3xl text-sm leading-relaxed text-muted">{description}</p>
+            <p className="max-w-3xl text-[13px] leading-relaxed text-muted">{description}</p>
           ) : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}

@@ -7,7 +7,7 @@ import type {
 import { cn } from '../../lib/utils'
 
 const fieldBase =
-  'w-full rounded-field border border-line bg-surface px-3 text-sm text-ink placeholder:text-muted transition-colors focus:border-amber'
+  'w-full rounded-field border border-line bg-surface px-3 text-sm text-ink placeholder:text-muted transition-colors focus:border-gold'
 
 interface FieldProps {
   label: string
@@ -21,7 +21,7 @@ interface FieldProps {
 export function Field({ label, htmlFor, error, hint, children, className }: FieldProps) {
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
-      <label htmlFor={htmlFor} className="text-xs font-medium text-muted">
+      <label htmlFor={htmlFor} className="text-xs font-semibold text-muted">
         {label}
       </label>
       {children}
