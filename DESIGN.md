@@ -75,8 +75,8 @@ Semantic green/amber/red are only for status. Text on amber is `on-amber`; text 
   - Bell: 44px round `butter` button; count badge `gold` with `rust-deep` number.
   - User chip: fully rounded `butter`; 32px round `gold` avatar with `rust-deep` initials.
 - **Sidebar** (264px): `linear-gradient(180deg, #FFF7C2 0%, #FFEB70 50%, #FFDF3A 100%)`.
-  - Central groups: OVERVIEW · MODULE 1 · DEMAND · MODULE 2 · TURNOVER · MODULE 3 · UNITS & ASSETS ·
-    MODULE 4 · INTAKE. Lab groups: OVERVIEW · SUPPLIES · EQUIPMENT.
+  - Central groups: OVERVIEW · DEMAND · TURNOVER · UNITS & ASSETS · INTAKE (no module numbers; the
+    page eyebrow and breadcrumb carry the module). Lab groups: OVERVIEW · SUPPLIES · EQUIPMENT.
   - Items: 14px `#3B2E00`, icons `#5A4400`, 8px radius, 44px tall.
   - Active: white, `rust` text at 700, `rust` icon, `inset 4px 0 0 #B45309` plus
     `0 1px 4px rgba(150,110,0,0.25)`.
