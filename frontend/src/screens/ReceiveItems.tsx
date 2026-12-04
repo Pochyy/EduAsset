@@ -464,7 +464,7 @@ export function ReceiveItems() {
                 'flex min-h-[200px] cursor-pointer items-center justify-center rounded-card border-2 p-6 text-center transition-colors focus-within:ring-2 focus-within:ring-rust/50',
                 photo
                   ? 'border-success bg-success-bg text-success'
-                  : 'border-dashed border-[#B8AFA0] bg-paper text-rust hover:bg-butter-soft',
+                  : 'border-dashed border-butter-line bg-paper text-rust hover:bg-butter-soft',
               )}
             >
               <input
@@ -854,7 +854,7 @@ export function ReceiveItems() {
                 {createdUnits.map((unit) => (
                   <div
                     key={unit.assetId}
-                    className="ea-qr-label flex flex-col items-center gap-2 rounded-control border border-dashed border-[#B8AFA0] bg-surface p-3"
+                    className="ea-qr-label flex flex-col items-center gap-2 rounded-control border border-dashed border-butter-line bg-surface p-3"
                   >
                     <QrLabel assetId={unit.assetId} className="h-24 w-24 text-ink" />
                     <strong className="font-mono text-[13px] font-bold">{unit.assetId}</strong>

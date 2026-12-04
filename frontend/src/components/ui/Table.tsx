@@ -34,7 +34,7 @@ export function TBody({ className, ...props }: HTMLAttributes<HTMLTableSectionEl
 export function TR({ className, ...props }: HTMLAttributes<HTMLTableRowElement>) {
   return (
     <tr
-      className={cn('transition-colors hover:bg-[#FFFBEA]', className)}
+      className={cn('transition-colors hover:bg-butter-soft', className)}
       {...props}
     />
   )

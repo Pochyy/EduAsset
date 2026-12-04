@@ -436,7 +436,7 @@ export function MasterLedger() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="unit-record-title"
-            className="ea-dialog-in flex h-full w-full max-w-[460px] flex-col gap-4 overflow-y-auto bg-surface p-6 shadow-[-12px_0_32px_rgba(23,23,23,0.2)]"
+            className="ea-dialog-in flex h-full w-full max-w-[460px] flex-col gap-4 overflow-y-auto bg-surface p-6 shadow-[-12px_0_32px_rgba(90,55,0,0.2)]"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 flex-col gap-0.5">

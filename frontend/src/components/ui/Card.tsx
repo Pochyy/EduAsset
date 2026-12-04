@@ -11,7 +11,7 @@ export function Card({ hover = false, className, ...props }: CardProps) {
       className={cn(
         'rounded-card border border-line bg-surface',
         hover &&
-          'transition duration-150 hover:-translate-y-0.5 hover:border-amber hover:shadow-[0_10px_24px_rgba(23,23,23,0.07)]',
+          'transition duration-150 hover:-translate-y-0.5 hover:border-amber hover:shadow-[0_10px_24px_rgba(90,55,0,0.07)]',
         className,
       )}
       {...props}

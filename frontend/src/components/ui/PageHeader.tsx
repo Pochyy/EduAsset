@@ -22,7 +22,7 @@ export function PageHeader({ breadcrumbs, title, description, actions, className
         {breadcrumbs.map((crumb, index) => (
           <span key={`${crumb.label}-${index}`} className="inline-flex items-center gap-1.5">
             {index > 0 ? (
-              <span aria-hidden="true" className="text-[#b8afa0]">
+              <span aria-hidden="true" className="text-butter-line">
                 /
               </span>
             ) : null}

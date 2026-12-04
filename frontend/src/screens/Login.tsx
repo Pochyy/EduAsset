@@ -61,11 +61,11 @@ export function Login() {
           <br />
           Every replacement verified.
         </h1>
-        <p className="max-w-[520px] text-base leading-relaxed text-[#3A342A]">
+        <p className="max-w-[520px] text-base leading-relaxed text-ink">
           Predictive inventory and property custodianship for the WildCat Innovation Labs and the
           CIT Property Office.
         </p>
-        <ul className="flex max-w-[520px] list-none flex-col gap-2.5 p-0 text-sm text-[#3A342A]">
+        <ul className="flex max-w-[520px] list-none flex-col gap-2.5 p-0 text-sm text-ink">
           {facts.map((fact) => (
             <li key={fact} className="flex items-center gap-2.5">
               <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-amber" />

@@ -25,7 +25,7 @@ export function QrLabel({ assetId, className }: QrLabelProps) {
         height={qr.count + 8}
         fill="#ffffff"
       />
-      <path d={qr.path} fill="#171717" />
+      <path d={qr.path} fill="#000000" />
     </svg>
   )
 }

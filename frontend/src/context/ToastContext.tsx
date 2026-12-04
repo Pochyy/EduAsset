@@ -90,7 +90,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               role={toast.tone === 'error' ? 'alert' : 'status'}
               aria-live="polite"
               className={cn(
-                'flex items-start gap-3 rounded-card border p-4 shadow-[0_12px_28px_rgba(23,23,23,0.14)]',
+                'flex items-start gap-3 rounded-card border p-4 shadow-[0_12px_28px_rgba(90,55,0,0.18)]',
                 toneStyles[toast.tone],
               )}
             >
