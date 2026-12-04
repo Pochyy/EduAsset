@@ -428,7 +428,7 @@ export function MasterLedger() {
 
       {openUnit ? (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-ink/45"
+          className="fixed inset-0 z-50 flex justify-end bg-[rgba(60,40,0,0.5)]"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setOpenId(null)
           }}
