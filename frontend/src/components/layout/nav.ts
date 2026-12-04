@@ -36,7 +36,7 @@ export const centralNav: NavGroup[] = [
     items: [{ label: 'Dashboard', to: '/central/dashboard', icon: LayoutDashboard }],
   },
   {
-    label: 'Demand',
+    label: 'Module 1 · Demand',
     items: [
       { label: 'Reorder Alerts', to: '/central/alerts', icon: Bell, countKey: 'alerts' },
       {
@@ -48,13 +48,13 @@ export const centralNav: NavGroup[] = [
     ],
   },
   {
-    label: 'Turnover',
+    label: 'Module 2 · Turnover',
     items: [
       { label: 'Turnover Approval', to: '/central/turnover', icon: Repeat, countKey: 'turnover' },
     ],
   },
   {
-    label: 'Units & assets',
+    label: 'Module 3 · Units & assets',
     items: [
       { label: 'Master Ledger', to: '/central/ledger', icon: BookOpen },
       { label: 'Repair & BER', to: '/central/repairs', icon: Wrench },
@@ -64,7 +64,7 @@ export const centralNav: NavGroup[] = [
     ],
   },
   {
-    label: 'Intake',
+    label: 'Module 4 · Intake',
     items: [{ label: 'Receive New Items', to: '/central/receive', icon: PackagePlus }],
   },
 ]

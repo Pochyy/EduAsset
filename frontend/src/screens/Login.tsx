@@ -52,10 +52,10 @@ export function Login() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col bg-paper lg:flex-row">
-      <section className="flex flex-1 flex-col justify-center gap-7 border-b border-butter-line bg-butter px-6 py-12 sm:px-12 lg:border-b-0 lg:border-r lg:px-16 xl:px-24">
+    <main className="flex min-h-screen flex-col bg-surface lg:flex-row">
+      <section className="flex flex-1 flex-col justify-center gap-7 border-b border-butter-line bg-[linear-gradient(180deg,#FFF7C2_0%,#FFEB70_50%,#FFDF3A_100%)] px-6 py-12 sm:px-12 lg:border-b-0 lg:border-r lg:px-16 xl:px-24">
         <Logo size={56} hero subtitle="Property custodianship · predictive inventory" />
-        <div className="h-1.5 w-16 rounded-full bg-amber" aria-hidden="true" />
+        <div className="h-1.5 w-16 rounded-full bg-rust" aria-hidden="true" />
         <h1 className="max-w-[620px] text-[clamp(30px,3vw,40px)] font-extrabold leading-[1.15] tracking-[-0.03em] text-ink">
           Every unit tracked.
           <br />
@@ -68,7 +68,7 @@ export function Login() {
         <ul className="flex max-w-[520px] list-none flex-col gap-2.5 p-0 text-sm text-ink">
           {facts.map((fact) => (
             <li key={fact} className="flex items-center gap-2.5">
-              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-amber" />
+              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-rust" />
               {fact}
             </li>
           ))}
@@ -82,7 +82,7 @@ export function Login() {
           className="flex w-full max-w-[400px] flex-col gap-[18px]"
         >
           <div className="flex flex-col gap-1.5">
-            <h2 className="text-[30px] font-semibold leading-tight tracking-[-0.02em] text-ink">
+            <h2 className="text-[30px] font-bold leading-tight tracking-[-0.02em] text-ink">
               Sign in
             </h2>
             <p className="text-sm text-muted">
@@ -91,7 +91,7 @@ export function Login() {
           </div>
 
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-            <legend className="mb-2 text-xs font-medium text-muted">Portal</legend>
+            <legend className="mb-2 text-xs font-semibold text-muted">Portal</legend>
             <div className="grid grid-cols-2 gap-2.5">
               {portals.map((option) => {
                 const selected = portal === option.id
@@ -104,7 +104,7 @@ export function Login() {
                     className={cn(
                       'flex flex-col items-start gap-1 rounded-control border-2 px-3.5 py-3 text-left transition-colors',
                       selected
-                        ? 'border-amber bg-butter-soft'
+                        ? 'border-rust bg-butter'
                         : 'border-line bg-surface hover:border-butter-line',
                     )}
                   >

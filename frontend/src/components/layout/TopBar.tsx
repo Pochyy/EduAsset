@@ -17,7 +17,7 @@ export function TopBar({ portal }: TopBarProps) {
   const role = user ? roleLabel[user.role] : portalLabel(portal)
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-[72px] items-center justify-between gap-3 border-b border-line bg-paper px-4 sm:px-6">
+    <header className="sticky top-0 z-30 flex min-h-[72px] items-center justify-between gap-3 border-b-[3px] border-gold-bright bg-surface px-4 shadow-[0_1px_6px_rgba(150,110,0,0.12)] sm:px-6">
       <div className="flex min-w-0 items-center gap-2">
         <Link
           to={portalHome(portal)}
@@ -32,38 +32,37 @@ export function TopBar({ portal }: TopBarProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-        <span className="hidden items-center gap-1.5 text-[11px] font-medium text-warm-muted xl:inline-flex">
-          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-rust/60" />
+        <span className="hidden items-center rounded-full bg-[#FFF3C4] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-rust-deep xl:inline-flex">
           Prototype · sample data
         </span>
 
         <Link
           to={alertsHref(portal)}
           aria-label={`${alerts} alerts`}
-          className="relative flex h-11 w-11 items-center justify-center rounded-control bg-butter text-rust transition-colors hover:bg-butter-soft"
+          className="relative flex h-11 w-11 items-center justify-center rounded-full bg-butter text-rust transition-colors hover:bg-butter-soft"
         >
           <Bell className="h-5 w-5" aria-hidden="true" />
-          <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border border-butter-line bg-surface px-1 text-[10px] font-semibold leading-none text-rust">
+          <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold leading-none text-rust-deep">
             {alerts}
           </span>
         </Link>
 
         <div
-          className="flex items-center gap-2.5 rounded-control bg-butter py-1.5 pl-1.5 pr-1.5 md:pr-3.5"
+          className="flex items-center gap-2.5 rounded-full bg-butter py-1.5 pl-1.5 pr-1.5 md:pr-3.5"
           role="group"
           aria-label={`Signed in as ${user?.name ?? 'EduAsset'}`}
         >
           <span
             aria-hidden="true"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-amber text-[13px] font-semibold text-ink"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-gold text-[13px] font-bold text-rust-deep"
           >
             {initialsOf(user?.name ?? 'EduAsset')}
           </span>
           <span className="hidden flex-col leading-tight md:flex">
-            <span className="max-w-[180px] truncate text-[13px] font-medium text-ink">
+            <span className="max-w-[180px] truncate text-[13px] font-semibold text-ink">
               {user?.name}
             </span>
-            <span className="text-xs text-[#6B4A00]">{role}</span>
+            <span className="text-xs text-warm-muted">{role}</span>
           </span>
         </div>
 
