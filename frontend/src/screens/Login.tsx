@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { errorMessage } from '../lib/api'
 import { usePageTitle } from '../lib/usePageTitle'
 import { cn, portalHome } from '../lib/utils'
 import type { Portal } from '../types'
@@ -30,10 +31,12 @@ export function Login() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
+  const [formError, setFormError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
 
   if (user) return <Navigate to={portalHome(user.portal)} replace />
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const nextErrors: { email?: string; password?: string } = {}
 
@@ -47,8 +50,16 @@ export function Login() {
     setErrors(nextErrors)
     if (nextErrors.email || nextErrors.password) return
 
-    login(email.trim(), password, portal)
-    navigate(portalHome(portal), { replace: true })
+    setFormError(null)
+    setSubmitting(true)
+    try {
+      const signedIn = await login(email.trim(), password, portal)
+      navigate(portalHome(signedIn.portal), { replace: true })
+    } catch (error) {
+      setFormError(errorMessage(error))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -166,14 +177,18 @@ export function Login() {
             </div>
           </Field>
 
-          <Button type="submit" className="h-11 w-full text-[15px]">
-            Sign in
-          </Button>
+          {formError && (
+            <p
+              role="alert"
+              className="border-l-2 border-danger pl-3 text-sm leading-relaxed text-danger"
+            >
+              {formError}
+            </p>
+          )}
 
-          <p className="border-l-2 border-amber pl-3 text-xs leading-relaxed text-muted">
-            <span className="font-semibold text-ink">Demo access.</span> Any valid email and a
-            password of at least 8 characters is accepted. No account is checked.
-          </p>
+          <Button type="submit" disabled={submitting} className="h-11 w-full text-[15px]">
+            {submitting ? 'Signing in…' : 'Sign in'}
+          </Button>
 
           <p className="text-xs leading-relaxed text-muted">
             Access is role-based. Lab users cannot approve disbursements, locked requisitions,

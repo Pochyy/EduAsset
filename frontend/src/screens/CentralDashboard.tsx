@@ -93,15 +93,26 @@ export function CentralDashboard() {
         {
           ...task,
           title: `${counts.alerts} Purchase Requisition Form${counts.alerts === 1 ? '' : 's'} drafted`,
+          detail: `${data.forecast
+            .filter((row) => isAlert(row, data.policy))
+            .map((row) => row.name)
+            .join(', ')} reached the trigger`,
         },
       ]
     }
     if (task.id === 'a3') {
       if (counts.turnover === 0) return []
+      const ready = data.turnovers.filter((turnover) => turnover.status === 'READY_TO_APPROVE')
       return [
         {
           ...task,
           title: `${counts.turnover} turnover${counts.turnover === 1 ? '' : 's'} awaiting disbursement`,
+          detail: ready
+            .map(
+              (turnover) =>
+                `${turnover.oldAssetId ?? 'New install'} ${turnover.oldStatus === 'RETURNED_PARTIAL' ? 'returned partial' : 'returned empty'} on ${turnover.machineId}`,
+            )
+            .join(', '),
         },
       ]
     }

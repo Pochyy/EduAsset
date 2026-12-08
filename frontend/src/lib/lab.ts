@@ -7,25 +7,38 @@ import type {
   SeedWorkOrder,
 } from '../types'
 
-export const dashboardMachineIds = ['WIL-PRN-01', 'WIL-PRN-02', 'WIL-3DP-002'] as const
-export const inventoryMachineIds = [
-  'WIL-PRN-01',
-  'WIL-PRN-02',
-  'WIL-3DP-001',
-  'WIL-3DP-002',
-  'SHR-0003',
-] as const
-export const inventoryConsumableIds = [
-  'TNR-WIL-2026-001',
-  'TNR-WIL-2026-002',
-  'TNR-WIL-2026-003',
-  'DRM-WIL-2026-004',
-  'DRM-WIL-2026-005',
-  'FIL-WIL-2026-014',
-  'FIL-WIL-2026-015',
-] as const
-export const inventoryPeripheralIds = ['KB-0031', 'KB-0032', 'MS-0031', 'MON-0031'] as const
-export const dashboardRequisitionIds = ['RQ-1021', 'RQ-1019', 'RQ-1016'] as const
+// The backend already scopes /units to the signed-in lab user's lab, so these helpers only sort
+// the records into the inventory tabs.
+const PERIPHERAL_ITEM_IDS = new Set(['KB_USB', 'MS', 'MON'])
+const NON_MACHINE_ITEM_IDS = new Set(['WS'])
+const byAssetId = (a: SeedUnit, b: SeedUnit) => a.assetId.localeCompare(b.assetId)
+
+/** Durable equipment that is not a peripheral or a workstation. */
+export const machineUnits = (units: SeedUnit[]) =>
+  units
+    .filter(
+      (unit) =>
+        unit.category === 'DURABLE' &&
+        !PERIPHERAL_ITEM_IDS.has(unit.itemId) &&
+        !NON_MACHINE_ITEM_IDS.has(unit.itemId),
+    )
+    .sort(byAssetId)
+
+/** Machines that hold 1-to-1 consumables (printers, 3D printers). */
+export const slotMachineUnits = (units: SeedUnit[], slots: SeedMachineSlot[]) => {
+  const machineIds = new Set(slots.map((slot) => slot.machineId))
+  return units.filter((unit) => machineIds.has(unit.assetId)).sort(byAssetId)
+}
+
+export const consumableUnits = (units: SeedUnit[]) =>
+  units.filter((unit) => unit.category === 'CONSUMABLE').sort(byAssetId)
+
+export const peripheralUnits = (units: SeedUnit[]) =>
+  units.filter((unit) => PERIPHERAL_ITEM_IDS.has(unit.itemId)).sort(byAssetId)
+
+/** The newest requisitions first. */
+export const recentRequisitions = (requisitions: SeedRequisition[], count = 3) =>
+  [...requisitions].sort((a, b) => b.requestedAt.localeCompare(a.requestedAt)).slice(0, count)
 
 export const labRequisitionCatalog = [
   { itemId: 'TNR', baseline: 8, used: 5, unit: 'cartridges' },
@@ -35,64 +48,37 @@ export const labRequisitionCatalog = [
   { itemId: 'THRM', baseline: 0, used: 0, unit: 'rolls' },
 ] as const
 
-export interface TurnoverSlotDemo {
+export interface TurnoverSlotConfig {
   key: string
   machineId: string
   slotId: string
   slotName: string
+  /** The consumable item this slot takes, when it can be told from the slot name. */
+  itemId: string | null
+  /** Filament spools may come back partially used (FR-2.11). */
   partialAllowed: boolean
-  suggestedNewUnitId: string | null
-  wrongUnitId: string | null
 }
 
-export const turnoverSlots: TurnoverSlotDemo[] = [
-  {
-    key: '3dp-spool1',
-    machineId: 'WIL-3DP-001',
-    slotId: '3DP1-SPL1',
-    slotName: 'Spool-1',
-    partialAllowed: true,
-    suggestedNewUnitId: 'FIL-WIL-2026-015',
-    wrongUnitId: 'FIL-WIL-2026-009',
-  },
-  {
-    key: 'prn-black',
-    machineId: 'WIL-PRN-01',
-    slotId: 'PRN01-BLK',
-    slotName: 'Black',
-    partialAllowed: false,
-    suggestedNewUnitId: 'TNR-WIL-2026-002',
-    wrongUnitId: 'TNR-WIL-2026-003',
-  },
-  {
-    key: 'prn-drum',
-    machineId: 'WIL-PRN-01',
-    slotId: 'PRN01-DRM',
-    slotName: 'Drum',
-    partialAllowed: false,
-    suggestedNewUnitId: 'DRM-WIL-2026-005',
-    wrongUnitId: 'DRM-WIL-2026-003',
-  },
-  {
-    key: 'prn2-drum',
-    machineId: 'WIL-PRN-02',
-    slotId: 'PRN02-DRM',
-    slotName: 'Drum',
-    partialAllowed: false,
-    suggestedNewUnitId: null,
-    wrongUnitId: 'DRM-WIL-2026-003',
-  },
-  {
-    key: '3dp-spool2',
-    machineId: 'WIL-3DP-001',
-    slotId: '3DP1-SPL2',
-    slotName: 'Spool-2',
-    partialAllowed: true,
-    suggestedNewUnitId: null,
-    wrongUnitId: null,
-  },
-]
+const slotItemId = (slotName: string) =>
+  /spool/i.test(slotName) ? 'PLA' : /drum/i.test(slotName) ? 'DRM' : /black/i.test(slotName) ? 'TNR' : null
 
+/** The machine slots in the signed-in user's lab (the machines the backend returned). */
+export const turnoverSlotsFor = (
+  units: SeedUnit[],
+  slots: SeedMachineSlot[],
+): TurnoverSlotConfig[] => {
+  const machineIds = new Set(units.map((unit) => unit.assetId))
+  return slots
+    .filter((slot) => machineIds.has(slot.machineId))
+    .map((slot) => ({
+      key: slot.id,
+      machineId: slot.machineId,
+      slotId: slot.id,
+      slotName: slot.slotName,
+      itemId: slotItemId(slot.slotName),
+      partialAllowed: /spool/i.test(slot.slotName),
+    }))
+}
 export const activeUnitForSlot = (slotId: string, units: SeedUnit[]) =>
   units.find(
     (unit) => unit.slotId === slotId && unit.inventoryStatus === 'IN_USE',

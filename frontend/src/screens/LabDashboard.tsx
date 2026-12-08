@@ -2,8 +2,8 @@ import { AlertTriangle, ArrowRight, ClipboardList, Repeat } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
 import {
-  dashboardMachineIds,
-  dashboardRequisitionIds,
+  recentRequisitions,
+  slotMachineUnits,
   activeUnitForSlot,
   healthStatus,
   isOpenWorkOrder,
@@ -45,13 +45,8 @@ export function LabDashboard() {
   usePageTitle('Lab · Dashboard')
   const { data } = useAppData()
 
-  const machines = dashboardMachineIds
-    .map((id) => data.units.find((unit) => unit.assetId === id))
-    .filter((unit): unit is NonNullable<typeof unit> => Boolean(unit))
-
-  const requisitions = dashboardRequisitionIds
-    .map((id) => data.requisitions.find((requisition) => requisition.requisitionId === id))
-    .filter((requisition): requisition is NonNullable<typeof requisition> => Boolean(requisition))
+  const machines = slotMachineUnits(data.units, data.machineSlots)
+  const requisitions = recentRequisitions(data.requisitions)
 
   const openWorkOrders = data.workOrders
     .filter(isOpenWorkOrder)
@@ -107,6 +102,9 @@ export function LabDashboard() {
           </Link>
         </div>
 
+        {machines.length === 0 && (
+          <p className="text-sm text-muted">No machines with consumable slots in your lab.</p>
+        )}
         <div className="grid divide-y divide-line-soft md:grid-cols-3 md:divide-x md:divide-y-0">
           {machines.map((machine) => {
             const health = healthStatus(machine.healthState)
@@ -165,6 +163,9 @@ export function LabDashboard() {
               New request
             </Link>
           </div>
+          {requisitions.length === 0 && (
+            <p className="text-sm text-muted">No requisitions yet this term.</p>
+          )}
           <ul className="m-0 flex list-none flex-col p-0">
             {requisitions.map((requisition) => {
               const status = requisitionStatus(requisition.status)
@@ -202,6 +203,9 @@ export function LabDashboard() {
               All work orders
             </Link>
           </div>
+          {openWorkOrders.length === 0 && (
+            <p className="text-sm text-muted">No open work orders.</p>
+          )}
           <ul className="m-0 flex list-none flex-col p-0">
             {openWorkOrders.map((workOrder) => {
               const status = workOrderStatus(workOrder.status)

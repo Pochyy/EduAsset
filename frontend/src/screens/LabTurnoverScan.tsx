@@ -8,11 +8,12 @@ import {
   activeUnitForSlot,
   shortLocation,
   slotNameFor,
-  turnoverSlots,
+  turnoverSlotsFor,
 } from '../lib/lab'
 import { usePageTitle } from '../lib/usePageTitle'
-import { cn, nextNumericId } from '../lib/utils'
-import type { SeedAuditFlag, SeedTurnover, TurnoverExceptionType } from '../types'
+import { cn } from '../lib/utils'
+import { ApiError, errorMessage, post } from '../lib/api'
+import type { TurnoverExceptionType } from '../types'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -24,6 +25,7 @@ interface ScanResult {
   id: string
   ok: boolean
   status: 'RETURNED_EMPTY' | 'RETURNED_PARTIAL' | null
+  message?: string
 }
 
 interface ScanLog {
@@ -35,14 +37,6 @@ interface ScanLog {
   status: 'RETURNED_EMPTY' | 'RETURNED_PARTIAL' | null
 }
 
-const nextFlagId = (flags: SeedAuditFlag[]) => {
-  const highest = flags.reduce((max, flag) => {
-    const value = Number(flag.id.replace(/\D/g, ''))
-    return Number.isFinite(value) ? Math.max(value, max) : max
-  }, 0)
-  return `f${highest + 1}`
-}
-
 const exceptionLabel: Record<TurnoverExceptionType, string> = {
   FIRST_INSTALL: 'First install in an empty slot',
   DEFECTIVE_ON_ARRIVAL: 'Defective on arrival',
@@ -50,11 +44,12 @@ const exceptionLabel: Record<TurnoverExceptionType, string> = {
 
 export function LabTurnoverScan() {
   usePageTitle('Lab · Turnover Scan')
-  const { data, dispatch } = useAppData()
+  const { data, reload } = useAppData()
   const { user } = useAuth()
   const { showToast } = useToast()
 
-  const [slotKey, setSlotKey] = useState<string>(turnoverSlots[0].key)
+  const slots = turnoverSlotsFor(data.units, data.machineSlots)
+  const [slotKey, setSlotKey] = useState<string>('')
   const [input, setInput] = useState('')
   const [result, setResult] = useState<ScanResult | null>(null)
   const [returnMode, setReturnMode] = useState<'empty' | 'partial'>('empty')
@@ -66,9 +61,29 @@ export function LabTurnoverScan() {
   const [exceptionTried, setExceptionTried] = useState(false)
   const [requestNewId, setRequestNewId] = useState('')
   const [scannerOpen, setScannerOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
 
-  const slotConfig =
-    turnoverSlots.find((entry) => entry.key === slotKey) ?? turnoverSlots[0]
+  if (slots.length === 0) {
+    return (
+      <>
+        <PageHeader
+          breadcrumbs={[
+            { label: 'WIL Lab Portal', href: '/lab/dashboard' },
+            { label: 'Supplies' },
+            { label: 'Turnover Scan' },
+          ]}
+          eyebrow="Module 2 · 1-to-1 turnover"
+          title="Turnover scan"
+          description="Scan the spent unit in a machine slot before a new cartridge, drum or spool is released."
+        />
+        <Card className="p-5 text-sm text-muted">
+          Your lab has no machines with 1-to-1 consumable slots.
+        </Card>
+      </>
+    )
+  }
+
+  const slotConfig = slots.find((entry) => entry.key === slotKey) ?? slots[0]
   const machine = data.units.find((unit) => unit.assetId === slotConfig.machineId)
   const slotLabel = slotNameFor(data.machineSlots, slotConfig.slotId)
   const activeUnit = activeUnitForSlot(slotConfig.slotId, data.units)
@@ -81,54 +96,29 @@ export function LabTurnoverScan() {
     activeUnit && openTurnover?.status === 'AWAITING_SCAN',
   )
 
-  const suggestedUnit = slotConfig.suggestedNewUnitId
-    ? data.units.find((unit) => unit.assetId === slotConfig.suggestedNewUnitId)
-    : null
-  const exceptionCandidates = data.units.filter((unit) => {
-    const item = data.items.find((entry) => entry.itemId === unit.itemId)
-    const alreadyRequested = data.turnovers.some(
-      (turnover) =>
-        turnover.status !== 'RELEASED' && turnover.newAssetId === unit.assetId,
+  // New stock usually sits in the Property storeroom, which a lab account cannot list, so these
+  // are suggestions only: any asset ID can be typed and the server checks it.
+  const isOpenNewUnit = (assetId: string) =>
+    data.turnovers.some(
+      (turnover) => turnover.status !== 'RELEASED' && turnover.newAssetId === assetId,
     )
-    return (
+  const slotItemId = activeUnit?.itemId ?? slotConfig.itemId
+  const newUnitCandidates = data.units.filter(
+    (unit) =>
       unit.inventoryStatus === 'IN_STOCK' &&
-      Boolean(item?.requireOneToOne) &&
-      !alreadyRequested &&
-      (!suggestedUnit || unit.itemId === suggestedUnit.itemId)
-    )
-  })
-  const selectedExceptionUnit =
-    exceptionCandidates.find((unit) => unit.assetId === exceptionNewId) ??
-    exceptionCandidates[0]
-
-  const requestCandidates = activeUnit
-    ? data.units.filter((unit) => {
-        const item = data.items.find((entry) => entry.itemId === unit.itemId)
-        const alreadyRequested = data.turnovers.some(
-          (turnover) =>
-            turnover.status !== 'RELEASED' && turnover.newAssetId === unit.assetId,
-        )
-        return (
-          unit.inventoryStatus === 'IN_STOCK' &&
-          !unit.slotId &&
-          unit.itemId === activeUnit.itemId &&
-          Boolean(item?.requireOneToOne) &&
-          !alreadyRequested
-        )
-      })
-    : []
-  const selectedRequestUnit =
-    requestCandidates.find((unit) => unit.assetId === requestNewId) ??
-    requestCandidates[0]
+      !unit.slotId &&
+      (!slotItemId || unit.itemId === slotItemId) &&
+      !isOpenNewUnit(unit.assetId),
+  )
+  const requestUnitId = requestNewId.trim().toUpperCase()
+  const exceptionUnitId = exceptionNewId.trim().toUpperCase()
 
   const exceptionReasonError =
-    exceptionTried && exceptionReason.trim().length < 5
-      ? 'Add a short reason (at least 5 characters).'
+    exceptionTried && exceptionReason.trim().length < 10
+      ? 'Add a reason of at least 10 characters.'
       : undefined
   const exceptionUnitError =
-    exceptionTried && !selectedExceptionUnit
-      ? 'Select an IN_STOCK 1-to-1 unit.'
-      : undefined
+    exceptionTried && !exceptionUnitId ? 'Type the asset ID of the new unit.' : undefined
 
   const banner = result
     ? result.ok
@@ -145,7 +135,7 @@ export function LabTurnoverScan() {
       : {
           tone: 'danger' as const,
           title: 'Wrong unit scanned',
-          text: 'Issuance stays locked until the correct spent unit is scanned.',
+          text: result.message ?? 'Issuance stays locked until the correct spent unit is scanned.',
         }
     : activeUnit
       ? openTurnover
@@ -177,27 +167,10 @@ export function LabTurnoverScan() {
         : {
             tone: 'warning' as const,
             title: `${slotLabel} is empty`,
-            text: slotConfig.suggestedNewUnitId
-              ? 'Request a first-install or defective-on-arrival exception below to put a unit into this slot.'
-              : 'This slot is available for a re-issued partial spool from Lab Inventory.',
+            text: slotConfig.partialAllowed
+              ? 'Request a first-install or defective-on-arrival exception below, or re-issue a partial spool from Lab Inventory.'
+              : 'Request a first-install or defective-on-arrival exception below to put a unit into this slot.',
           }
-
-  function logAudit(action: string, entityId: string, detail: string) {
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Lab user',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action,
-        entityType: 'UNIT',
-        entityId,
-        detail,
-      },
-    })
-  }
 
   function selectSlot(key: string) {
     setSlotKey(key)
@@ -207,11 +180,12 @@ export function LabTurnoverScan() {
     setExceptionTried(false)
     setExceptionNewId('')
     setExceptionReason('')
+    setRequestNewId('')
   }
 
-  function checkScan(raw: string) {
+  async function checkScan(raw: string) {
     const id = raw.trim().toUpperCase()
-    if (!activeUnit || !canScan) {
+    if (!activeUnit || !canScan || !openTurnover) {
       showToast(
         'error',
         'No scan is available',
@@ -224,178 +198,108 @@ export function LabTurnoverScan() {
       return
     }
 
-    const ok = id === activeUnit.assetId
-    const status =
-      ok && slotConfig.partialAllowed && returnMode === 'partial'
-        ? ('RETURNED_PARTIAL' as const)
-        : ok
-          ? ('RETURNED_EMPTY' as const)
-          : null
+    const returnCondition =
+      slotConfig.partialAllowed && returnMode === 'partial' ? 'PARTIAL' : 'EMPTY'
+    const entry = {
+      id,
+      machineId: slotConfig.machineId,
+      slotName: slotLabel,
+      when: `Just now · ${user?.name ?? 'Lab user'}`,
+    }
 
-    setResult({ id, ok, status })
-    setInput('')
-    setLog((current) => [
-      {
-        id,
-        machineId: slotConfig.machineId,
-        slotName: slotLabel,
-        when: 'Just now · Lab Assistant',
-        ok,
-        status,
-      },
-      ...current,
-    ])
-
-    if (ok && status) {
-      dispatch({
-        type: 'unit/patch',
-        id: activeUnit.assetId,
-        patch: { inventoryStatus: status, slotId: null },
-      })
-      if (openTurnover) {
-        dispatch({
-          type: 'turnover/status',
-          id: openTurnover.turnoverId,
-          status: 'READY_TO_APPROVE',
-          oldStatus: status,
-        })
-      }
-      logAudit(
-        'TURNOVER_SCANNED',
-        activeUnit.assetId,
-        `${activeUnit.assetId} scanned as ${status} in ${slotConfig.machineId}/${slotLabel}.`,
+    setBusy(true)
+    try {
+      const res = await post<{ match: boolean; oldStatus: ScanResult['status'] }>(
+        `/turnovers/${encodeURIComponent(openTurnover.turnoverId)}/scan`,
+        { assetId: id, returnCondition },
       )
+      const status = res.oldStatus ?? 'RETURNED_EMPTY'
+      setResult({ id, ok: true, status })
+      setLog((current) => [{ ...entry, ok: true, status }, ...current])
       showToast(
         'success',
         `${id} ${status === 'RETURNED_PARTIAL' ? 'returned partially used' : 'returned empty'}`,
         `Turnover recorded. Waiting for the custodian to release ${requestedNewId ?? 'the new unit'}.`,
       )
-    } else {
-      logAudit(
-        'TURNOVER_MISMATCH',
-        id,
-        `${id} scan mismatch in ${slotConfig.machineId}/${slotLabel}; issuance stayed locked.`,
-      )
-      const scannedUnit = data.units.find((unit) => unit.assetId === id)
-      if (scannedUnit?.inventoryStatus === 'RETIRED') {
-        dispatch({
-          type: 'audit/add',
-          flag: {
-            id: nextFlagId(data.auditFlags),
-            type: 'RETIRED_RESCAN',
-            severity: 'HIGH',
-            title: `Retired unit scanned: ${id}`,
-            entityId: id,
-            meta: `${slotConfig.machineId}/${slotLabel} · ${id}`,
-            detail: `${id} is RETIRED but was scanned during a spent-unit turnover for ${slotConfig.machineId}/${slotLabel}. Issuance stayed locked and the attempt was logged.`,
-            reviewed: false,
-            reviewNote: null,
-            reviewedBy: null,
-            reviewedAt: null,
-          },
-        })
-      }
+    } catch (error) {
+      const mismatch = error instanceof ApiError && error.status === 409
+      setResult({ id, ok: false, status: null, message: errorMessage(error) })
+      setLog((current) => [{ ...entry, ok: false, status: null }, ...current])
       showToast(
         'error',
-        'Scan does not match',
-        `${id} is not IN_USE in ${slotConfig.machineId}/${slotLabel}. Issuance stays locked.`,
+        mismatch ? 'Scan does not match' : 'Scan failed',
+        errorMessage(error),
       )
+    } finally {
+      setBusy(false)
+      setInput('')
     }
+    await reload()
   }
 
   function scan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    checkScan(input)
+    void checkScan(input)
   }
 
-  function requestReplacement(event: FormEvent<HTMLFormElement>) {
+  async function requestReplacement(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!activeUnit || !selectedRequestUnit) return
-
-    const turnoverId = nextNumericId(
-      'TO',
-      data.turnovers.map((turnover) => turnover.turnoverId),
-    )
-    const turnover: SeedTurnover = {
-      turnoverId,
-      machineId: slotConfig.machineId,
-      slotId: slotConfig.slotId,
-      location: machine?.location ?? 'WIL Lab',
-      itemId: activeUnit.itemId,
-      oldAssetId: activeUnit.assetId,
-      oldStatus: null,
-      newAssetId: selectedRequestUnit.assetId,
-      status: 'AWAITING_SCAN',
-      requestedAt: new Date().toISOString(),
-      exceptionType: null,
-      exceptionReason: null,
+    if (!activeUnit) return
+    if (!requestUnitId) {
+      showToast('error', 'No new unit', 'Type the asset ID of the IN_STOCK replacement unit.')
+      return
     }
-    dispatch({ type: 'turnover/add', turnover })
-    logAudit(
-      'TURNOVER_REQUESTED',
-      turnoverId,
-      `${selectedRequestUnit.assetId} requested for ${slotConfig.machineId}/${slotLabel}; waiting for ${activeUnit.assetId} to be scanned.`,
-    )
+
+    let saved: { turnoverId: string }
+    setBusy(true)
+    try {
+      saved = await post<{ turnoverId: string }>('/turnovers', {
+        slotId: slotConfig.slotId,
+        newAssetId: requestUnitId,
+      })
+    } catch (error) {
+      showToast('error', 'Replacement not requested', errorMessage(error))
+      return
+    } finally {
+      setBusy(false)
+    }
+    await reload()
     setRequestNewId('')
     showToast(
       'info',
-      `${turnoverId} requested`,
+      `${saved.turnoverId} requested`,
       `Scan ${activeUnit.assetId} to complete the spent-unit turnover.`,
     )
   }
 
-  function requestException(event: FormEvent<HTMLFormElement>) {
+  async function requestException(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setExceptionTried(true)
-    if (!selectedExceptionUnit || exceptionReason.trim().length < 5) return
+    if (!exceptionUnitId || exceptionReason.trim().length < 10) return
 
-    const turnoverId = nextNumericId(
-      'TO',
-      data.turnovers.map((turnover) => turnover.turnoverId),
-    )
-    const reason = exceptionReason.trim().replace(/[.!?]+$/, '')
-    const turnover: SeedTurnover = {
-      turnoverId,
-      machineId: slotConfig.machineId,
-      slotId: slotConfig.slotId,
-      location: machine?.location ?? 'WIL Lab',
-      itemId: selectedExceptionUnit.itemId,
-      oldAssetId: null,
-      newAssetId: selectedExceptionUnit.assetId,
-      status: 'AWAITING_APPROVAL',
-      requestedAt: new Date().toISOString(),
-      exceptionType,
-      exceptionReason: reason,
-      oldStatus: null,
+    let saved: { turnoverId: string }
+    setBusy(true)
+    try {
+      saved = await post<{ turnoverId: string }>('/turnovers/exceptions', {
+        slotId: slotConfig.slotId,
+        newAssetId: exceptionUnitId,
+        exceptionType,
+        reason: exceptionReason.trim(),
+      })
+    } catch (error) {
+      showToast('error', 'Exception not sent', errorMessage(error))
+      return
+    } finally {
+      setBusy(false)
     }
-    const flag: SeedAuditFlag = {
-      id: nextFlagId(data.auditFlags),
-      type: 'TURNOVER_EXCEPTION',
-      severity: 'MEDIUM',
-      title: `Turnover exception: ${exceptionLabel[exceptionType]}`,
-      entityId: slotConfig.slotId,
-      meta: `${slotConfig.machineId}/${slotLabel} · ${selectedExceptionUnit.assetId}`,
-      detail: `${exceptionLabel[exceptionType]} requested for ${slotConfig.machineId}/${slotLabel}: ${reason}. The Custodian must approve the exception before ${selectedExceptionUnit.assetId} is released.`,
-      reviewed: false,
-      reviewNote: null,
-      reviewedBy: null,
-      reviewedAt: null,
-    }
-
-    dispatch({ type: 'turnover/add', turnover })
-    dispatch({ type: 'audit/add', flag })
-    logAudit(
-      'TURNOVER_EXCEPTION_REQUESTED',
-      selectedExceptionUnit.assetId,
-      `${exceptionLabel[exceptionType]} exception requested for ${slotConfig.machineId}/${slotLabel}: ${reason}.`,
-    )
+    await reload()
     setExceptionTried(false)
     setExceptionReason('')
     setExceptionNewId('')
     showToast(
       'info',
-      `${turnoverId} sent for approval`,
-      `${selectedExceptionUnit.assetId} is waiting for the Custodian’s exception decision.`,
+      `${saved.turnoverId} sent for approval`,
+      `${exceptionUnitId} is waiting for the Custodian’s exception decision (${exceptionLabel[exceptionType]}).`,
     )
   }
 
@@ -416,10 +320,10 @@ export function LabTurnoverScan() {
         <Field label="Machine slot" htmlFor="turnover-slot">
           <Select
             id="turnover-slot"
-            value={slotKey}
+            value={slotConfig.key}
             onChange={(event) => selectSlot(event.target.value)}
           >
-            {turnoverSlots.map((entry) => {
+            {slots.map((entry) => {
               const unit = data.units.find((candidate) => candidate.assetId === entry.machineId)
               return (
                 <option key={entry.key} value={entry.key}>
@@ -515,7 +419,9 @@ export function LabTurnoverScan() {
                     className="font-mono"
                   />
                 </Field>
-                <Button type="submit">Verify scan</Button>
+                <Button type="submit" disabled={busy}>
+                  Verify scan
+                </Button>
               </form>
 
               {slotConfig.partialAllowed ? (
@@ -554,29 +460,6 @@ export function LabTurnoverScan() {
                 </fieldset>
               ) : null}
 
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-muted">Demo scans:</span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="font-mono"
-                  onClick={() => checkScan(activeUnit?.assetId ?? '')}
-                >
-                  {activeUnit?.assetId}
-                </Button>
-                {slotConfig.wrongUnitId ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="font-mono"
-                    onClick={() => checkScan(slotConfig.wrongUnitId ?? '')}
-                  >
-                    {slotConfig.wrongUnitId}
-                  </Button>
-                ) : null}
-              </div>
             </>
           ) : (
             <div className="flex items-start gap-3 rounded-control border border-line bg-paper p-4">
@@ -594,44 +477,41 @@ export function LabTurnoverScan() {
           )}
 
           {activeUnit && !openTurnover ? (
-            requestCandidates.length > 0 ? (
-              <form
-                onSubmit={requestReplacement}
-                noValidate
-                className="flex flex-col gap-3 border-t border-line-soft pt-4"
-              >
-                <div className="flex flex-col gap-0.5">
-                  <h3 className="text-[13px] font-semibold text-ink">Request replacement</h3>
-                  <p className="text-xs leading-relaxed text-muted">
-                    Choose an IN_STOCK 1-to-1 unit. The spent unit must be scanned before release.
-                  </p>
-                </div>
-                <Field label="New unit" htmlFor="turnover-request-unit">
-                  <Select
-                    id="turnover-request-unit"
-                    value={selectedRequestUnit?.assetId ?? ''}
-                    onChange={(event) => setRequestNewId(event.target.value)}
-                  >
-                    {requestCandidates.map((unit) => (
-                      <option key={unit.assetId} value={unit.assetId}>
-                        {unit.assetId} · {unit.itemName}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Button type="submit" variant="secondary" className="self-start">
-                  Request replacement
-                </Button>
-              </form>
-            ) : (
-              <p className="text-[13px] leading-relaxed text-muted">
-                No IN_STOCK, never-issued unit is available for this item. Receive a new unit first,
-                then request the replacement.
-              </p>
-            )
+            <form
+              onSubmit={requestReplacement}
+              noValidate
+              className="flex flex-col gap-3 border-t border-line-soft pt-4"
+            >
+              <div className="flex flex-col gap-0.5">
+                <h3 className="text-[13px] font-semibold text-ink">Request replacement</h3>
+                <p className="text-xs leading-relaxed text-muted">
+                  Type the IN_STOCK 1-to-1 unit to install, as printed on its label. The spent unit
+                  must be scanned before release.
+                </p>
+              </div>
+              <Field label="New unit" htmlFor="turnover-request-unit">
+                <Input
+                  id="turnover-request-unit"
+                  list="turnover-request-options"
+                  value={requestNewId}
+                  onChange={(event) => setRequestNewId(event.target.value)}
+                  placeholder="e.g. TNR-WIL-2026-002"
+                  className="font-mono"
+                />
+                <datalist id="turnover-request-options">
+                  {newUnitCandidates.map((unit) => (
+                    <option key={unit.assetId} value={unit.assetId}>
+                      {unit.itemName}
+                    </option>
+                  ))}
+                </datalist>
+              </Field>
+              <Button type="submit" variant="secondary" className="self-start" disabled={busy}>
+                Request replacement
+              </Button>
+            </form>
           ) : null}
         </Card>
-
         <Card className="flex flex-col gap-4 p-5">
           <h2 className="text-base font-bold tracking-[-0.01em] text-ink">Scan result</h2>
 
@@ -688,7 +568,7 @@ export function LabTurnoverScan() {
         </Card>
       </div>
 
-      {!activeUnit && !openTurnover && slotConfig.suggestedNewUnitId ? (
+      {!activeUnit && !openTurnover ? (
         <Card className="flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-0.5">
             <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
@@ -700,72 +580,71 @@ export function LabTurnoverScan() {
             </p>
           </div>
 
-          {exceptionCandidates.length === 0 ? (
-            <p className="text-[13px] leading-relaxed text-muted">
-              There is no eligible IN_STOCK 1-to-1 unit for this slot. Receive a new unit first,
-              then request the exception.
-            </p>
-          ) : (
-            <form onSubmit={requestException} noValidate className="flex flex-col gap-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Exception type" htmlFor="exception-type">
-                  <Select
-                    id="exception-type"
-                    value={exceptionType}
-                    onChange={(event) =>
-                      setExceptionType(event.target.value as TurnoverExceptionType)
-                    }
-                  >
-                    <option value="FIRST_INSTALL">First install in an empty slot</option>
-                    <option value="DEFECTIVE_ON_ARRIVAL">Defective on arrival</option>
-                  </Select>
-                </Field>
-
-                <Field
-                  label="New unit"
-                  htmlFor="exception-unit"
-                  error={exceptionUnitError}
-                  hint="Only IN_STOCK, never-issued 1-to-1 units appear here."
-                >
-                  <Select
-                    id="exception-unit"
-                    value={selectedExceptionUnit?.assetId ?? ''}
-                    onChange={(event) => setExceptionNewId(event.target.value)}
-                    aria-invalid={Boolean(exceptionUnitError)}
-                  >
-                    {exceptionCandidates.map((unit) => (
-                      <option key={unit.assetId} value={unit.assetId}>
-                        {unit.assetId} · {unit.itemName}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              </div>
-
-              <Field
-                label="Reason for the exception (required)"
-                htmlFor="exception-reason"
-                error={exceptionReasonError}
-                hint="Record what happened; the reason is logged in the audit queue."
-              >
-                <Textarea
-                  id="exception-reason"
-                  value={exceptionReason}
-                  onChange={(event) => setExceptionReason(event.target.value)}
-                  placeholder={
-                    exceptionType === 'FIRST_INSTALL'
-                      ? 'e.g. No drum was installed when the machine was delivered.'
-                      : 'e.g. The new spool arrived cracked and cannot be installed.'
+          <form onSubmit={requestException} noValidate className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Exception type" htmlFor="exception-type">
+                <Select
+                  id="exception-type"
+                  value={exceptionType}
+                  onChange={(event) =>
+                    setExceptionType(event.target.value as TurnoverExceptionType)
                   }
-                  aria-invalid={Boolean(exceptionReasonError)}
-                />
+                >
+                  <option value="FIRST_INSTALL">First install in an empty slot</option>
+                  <option value="DEFECTIVE_ON_ARRIVAL">Defective on arrival</option>
+                </Select>
               </Field>
 
-              <div className="flex justify-end">
-                <Button type="submit">Send exception for approval</Button>
-              </div>
-            </form>
-          )}
+              <Field
+                label="New unit"
+                htmlFor="exception-unit"
+                error={exceptionUnitError}
+                hint="An IN_STOCK, never-issued 1-to-1 unit. The server checks it."
+              >
+                <Input
+                  id="exception-unit"
+                  list="exception-unit-options"
+                  value={exceptionNewId}
+                  onChange={(event) => setExceptionNewId(event.target.value)}
+                  placeholder="e.g. DRM-WIL-2026-005"
+                  aria-invalid={Boolean(exceptionUnitError)}
+                  className="font-mono"
+                />
+                <datalist id="exception-unit-options">
+                  {newUnitCandidates.map((unit) => (
+                    <option key={unit.assetId} value={unit.assetId}>
+                      {unit.itemName}
+                    </option>
+                  ))}
+                </datalist>
+              </Field>
+            </div>
+
+            <Field
+              label="Reason for the exception (required)"
+              htmlFor="exception-reason"
+              error={exceptionReasonError}
+              hint="At least 10 characters. The reason is logged in the audit queue."
+            >
+              <Textarea
+                id="exception-reason"
+                value={exceptionReason}
+                onChange={(event) => setExceptionReason(event.target.value)}
+                placeholder={
+                  exceptionType === 'FIRST_INSTALL'
+                    ? 'e.g. No drum was installed when the machine was delivered.'
+                    : 'e.g. The new spool arrived cracked and cannot be installed.'
+                }
+                aria-invalid={Boolean(exceptionReasonError)}
+              />
+            </Field>
+
+            <div className="flex justify-end">
+              <Button type="submit" disabled={busy}>
+                Send exception for approval
+              </Button>
+            </div>
+          </form>
         </Card>
       ) : null}
 

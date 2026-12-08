@@ -1,12 +1,18 @@
 import {
   createContext,
+  useCallback,
   useContext,
+  useEffect,
   useReducer,
+  useState,
   type Dispatch,
   type ReactNode,
 } from 'react'
 import { initialForecast, type ForecastRow } from '../data/reorder'
+import { loadRemote, mergeForecast, type RemoteSnapshot } from '../data/remote'
 import { seed } from '../data/seed'
+import { errorMessage } from '../lib/api'
+import { useAuth } from './AuthContext'
 import type {
   PolicySettings,
   SeedAuditEntry,
@@ -43,6 +49,8 @@ export interface AppData {
 }
 
 export type AppDataAction =
+  | { type: 'data/load'; snapshot: RemoteSnapshot }
+  | { type: 'data/reset' }
   | { type: 'requisition/add'; requisition: SeedRequisition }
   | { type: 'requisition/status'; id: string; status: string }
   | {
@@ -96,23 +104,33 @@ export type AppDataAction =
       reason: string | null
     }
 
+export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
+
 interface AppDataContextValue {
   data: AppData
   dispatch: Dispatch<AppDataAction>
+  /** State of the last fetch from the backend. */
+  status: LoadStatus
+  loadError: string | null
+  /** Re-reads every collection from the backend; call after a successful mutation. */
+  reload: () => Promise<void>
 }
 
+// Units, requisitions, turnovers, work orders and audit flags come from the backend and start
+// empty. Items and machine slots are reference data (the same file seeds the database). Repairs,
+// replacements, lots, condemnations and the audit log have no endpoint yet and stay on seed data.
 const initialData: AppData = {
-  units: seed.units,
+  units: [],
   items: seed.items,
   machineSlots: seed.machineSlots,
-  requisitions: seed.requisitions,
-  turnovers: seed.turnovers,
+  requisitions: [],
+  turnovers: [],
   replacements: seed.replacements,
   repairs: seed.repairs,
   lots: seed.lots,
   condemnations: seed.condemnations,
-  workOrders: seed.workOrders,
-  auditFlags: seed.auditFlags,
+  workOrders: [],
+  auditFlags: [],
   auditLog: seed.auditLog,
   forecast: initialForecast,
   term: seed.term,
@@ -121,6 +139,21 @@ const initialData: AppData = {
 
 function reducer(state: AppData, action: AppDataAction): AppData {
   switch (action.type) {
+    case 'data/load': {
+      const { forecast, ...rest } = action.snapshot
+      const next: AppData = { ...state }
+      for (const [key, value] of Object.entries(rest)) {
+        if (value !== undefined) (next as unknown as Record<string, unknown>)[key] = value
+      }
+      if (forecast) next.forecast = mergeForecast(state.forecast, forecast)
+      // Flags raised in this browser are not on the server; keep them when server flags load.
+      if (rest.auditFlags) {
+        next.auditFlags = [...state.auditFlags.filter((flag) => flag.localOnly), ...rest.auditFlags]
+      }
+      return next
+    }
+    case 'data/reset':
+      return initialData
     case 'requisition/add':
       return {
         ...state,
@@ -401,10 +434,36 @@ function reducer(state: AppData, action: AppDataAction): AppData {
 const AppDataContext = createContext<AppDataContextValue | null>(null)
 
 export function AppDataProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
   const [data, dispatch] = useReducer(reducer, initialData)
+  const [status, setStatus] = useState<LoadStatus>('idle')
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const reload = useCallback(async () => {
+    if (!user) return
+    setStatus('loading')
+    try {
+      const snapshot = await loadRemote(user)
+      dispatch({ type: 'data/load', snapshot })
+      setLoadError(null)
+      setStatus('ready')
+    } catch (error) {
+      setLoadError(errorMessage(error))
+      setStatus('error')
+    }
+  }, [user])
+
+  useEffect(() => {
+    if (user) void reload()
+    else {
+      dispatch({ type: 'data/reset' })
+      setStatus('idle')
+      setLoadError(null)
+    }
+  }, [user, reload])
 
   return (
-    <AppDataContext.Provider value={{ data, dispatch }}>
+    <AppDataContext.Provider value={{ data, dispatch, status, loadError, reload }}>
       {children}
     </AppDataContext.Provider>
   )

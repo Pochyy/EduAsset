@@ -10,8 +10,9 @@ import {
   requisitionStatus,
 } from '../lib/lab'
 import { usePageTitle } from '../lib/usePageTitle'
-import { cn, nextNumericId } from '../lib/utils'
-import type { SeedAuditFlag, SeedRequisition } from '../types'
+import { cn } from '../lib/utils'
+import { errorMessage, post } from '../lib/api'
+import type { RequisitionDto } from '../data/remote'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -19,14 +20,6 @@ import { Field, Input, Select } from '../components/ui/Field'
 import { PageHeader } from '../components/ui/PageHeader'
 
 type Band = 'none' | 'normal' | 'elevated' | 'abnormal' | 'no-baseline'
-
-const nextFlagId = (flags: SeedAuditFlag[]) => {
-  const highest = flags.reduce((max, flag) => {
-    const value = Number(flag.id.replace(/\D/g, ''))
-    return Number.isFinite(value) ? Math.max(value, max) : max
-  }, 0)
-  return `f${highest + 1}`
-}
 
 const bandStyles: Record<Band, string> = {
   none: 'border-line bg-paper',
@@ -46,7 +39,7 @@ const varianceColors: Record<Band, string> = {
 
 export function LabRequisition() {
   usePageTitle('Lab · Supply Requisition')
-  const { data, dispatch } = useAppData()
+  const { data, reload } = useAppData()
   const { user } = useAuth()
   const { showToast } = useToast()
 
@@ -115,92 +108,53 @@ export function LabRequisition() {
     .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))
     .slice(0, 4)
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const [submitting, setSubmitting] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setTried(true)
     if (!quantityValid || (band === 'elevated' && justification.trim().length < 5)) return
-
-    const id = nextNumericId(
-      'RQ',
-      data.requisitions.map((requisition) => requisition.requisitionId),
-    )
-    const status =
-      band === 'abnormal' || band === 'no-baseline' ? 'LOCKED' : 'PROCESSED'
-    const requisition: SeedRequisition = {
-      requisitionId: id,
-      labId: 'WIL-LAB-3',
-      itemId: selected.itemId,
-      quantity: quantityNumber,
-      unit: selected.unit,
-      baselineVolume: selected.baseline,
-      expectedVolume,
-      currentTermVolume: currentVolume,
-      variancePercent: variance === null ? null : Math.round(variance * 100) / 100,
-      band:
-        band === 'no-baseline'
-          ? 'NO_BASELINE'
-          : band === 'abnormal'
-            ? 'ABNORMAL'
-            : band === 'elevated'
-              ? 'ELEVATED'
-              : 'NORMAL',
-      weeksElapsed: data.term.weeksElapsed,
-      weeksInTerm: data.term.weeksInTerm,
-      status,
-      requestedAt: new Date().toISOString(),
-      justification: band === 'elevated' ? justification.trim() : null,
+    if (!user?.labId) {
+      showToast('error', 'No lab on your account', 'Sign in with a lab account to request supplies.')
+      return
     }
 
-    dispatch({ type: 'requisition/add', requisition })
-    if (band === 'abnormal') {
-      const flag: SeedAuditFlag = {
-        id: nextFlagId(data.auditFlags),
-        type: 'VARIANCE',
-        severity: 'HIGH',
-        title: `Abnormal surge: ${itemNameOf(data.items, selected.itemId)} ${formatVariance(variance)}`,
-        entityId: id,
-        meta: `${id} · V ${formatVariance(variance)} · auto-approval locked`,
-        detail: `${id} requested ${quantityNumber} ${selected.unit} against an expected volume of ${
-          expectedVolume === null ? '—' : Math.round(expectedVolume * 100) / 100
-        } (H_base ${selected.baseline}, week ${data.term.weeksElapsed} of ${data.term.weeksInTerm}). Decide it in Requisition Review.`,
-        reviewed: false,
-        reviewNote: null,
-        reviewedBy: null,
-        reviewedAt: null,
-      }
-      dispatch({ type: 'audit/add', flag })
+    // The server computes the variance band and status; the panel above is only a preview.
+    let saved: RequisitionDto
+    setSubmitting(true)
+    try {
+      saved = await post<RequisitionDto>('/requisitions', {
+        itemId: selected.itemId,
+        quantity: quantityNumber,
+        labId: user.labId,
+        justification: justification.trim() || null,
+      })
+    } catch (error) {
+      showToast('error', 'Request not submitted', errorMessage(error))
+      return
+    } finally {
+      setSubmitting(false)
     }
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Lab user',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: 'REQUISITION_SUBMITTED',
-        entityType: 'REQUISITION',
-        entityId: id,
-        detail: `${id} submitted for ${itemNameOf(data.items, selected.itemId)} (${quantityNumber} ${selected.unit}); band ${requisition.band}.`,
-      },
-    })
+    await reload()
+
+    const id = saved.requisitionId
     setQuantity('')
     setJustification('')
     setTried(false)
 
-    if (band === 'abnormal') {
+    if (saved.band === 'ABNORMAL') {
       showToast(
         'info',
         `${id} sent for review`,
         'The Central Property Custodian will approve or reject it. You will see the decision here.',
       )
-    } else if (band === 'no-baseline') {
+    } else if (saved.band === 'NO_BASELINE') {
       showToast(
         'info',
         `${id} sent for manual review`,
         'No historical baseline exists for this item; the Custodian will review it in collect-baseline mode.',
       )
-    } else if (band === 'elevated') {
+    } else if (saved.band === 'ELEVATED') {
       showToast('success', `${id} submitted`, 'Processed with your justification.')
     } else {
       showToast(
@@ -344,7 +298,7 @@ export function LabRequisition() {
             ) : null}
 
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <Button type="submit">
+              <Button type="submit" disabled={submitting}>
                 {band === 'abnormal' || band === 'no-baseline'
                   ? 'Submit for custodian review'
                   : 'Submit requisition'}

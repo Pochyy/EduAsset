@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { formatShortDate, healthStatus, inventoryStatus, itemNameOf, slotNameFor } from '../lib/lab'
 import { qrPayload } from '../lib/qr'
+import { errorMessage, get, patch, post } from '../lib/api'
 import { usePageTitle } from '../lib/usePageTitle'
 import { cn } from '../lib/utils'
 import type { SeedUnit } from '../types'
@@ -34,6 +35,50 @@ const healthDot: Record<BadgeTone, string> = {
   danger: 'bg-danger',
   neutral: 'bg-neutral-text',
   info: 'bg-rust',
+}
+
+type InventoryStatus = 'IN_STOCK' | 'IN_USE' | 'RETURNED_EMPTY' | 'RETURNED_PARTIAL' | 'RETIRED'
+
+const ALL_STATUSES: InventoryStatus[] = [
+  'IN_STOCK',
+  'IN_USE',
+  'RETURNED_EMPTY',
+  'RETURNED_PARTIAL',
+  'RETIRED',
+]
+
+// Same rules as the backend's UnitStatusServiceImpl (API-CONTRACT section 3).
+const ALLOWED_STATUS: Record<InventoryStatus, InventoryStatus[]> = {
+  IN_STOCK: ['IN_USE'],
+  IN_USE: ['RETURNED_EMPTY', 'RETURNED_PARTIAL', 'RETIRED'],
+  RETURNED_PARTIAL: ['IN_USE'],
+  RETURNED_EMPTY: [],
+  RETIRED: [],
+}
+
+// Only filament spools may come back partly used (FR-2.11).
+const partialReturnAllowed = (unit: SeedUnit) =>
+  unit.itemId.startsWith('PLA') || /filament/i.test(unit.itemName)
+
+/** Why a status change is refused, or null when it is allowed. */
+function statusChangeError(unit: SeedUnit, next: InventoryStatus): string | null {
+  if (unit.healthState === 'CONDEMNED_BER') {
+    return `${unit.assetId} is condemned and can never change status again.`
+  }
+  if (unit.inventoryStatus === 'RETIRED') {
+    return `${unit.assetId} is retired. Retired is final and cannot be changed.`
+  }
+  if (unit.inventoryStatus === next) return `${unit.assetId} is already ${next}.`
+  if (!(ALLOWED_STATUS[unit.inventoryStatus as InventoryStatus] ?? []).includes(next)) {
+    return `A unit cannot go from ${unit.inventoryStatus} to ${next}.`
+  }
+  if (
+    (next === 'RETURNED_PARTIAL' || unit.inventoryStatus === 'RETURNED_PARTIAL') &&
+    !partialReturnAllowed(unit)
+  ) {
+    return `${unit.itemName} cannot be returned partly used; only filament spools can.`
+  }
+  return null
 }
 
 const baseHistory = (unit: SeedUnit): HistoryEntry[] => {
@@ -74,8 +119,10 @@ const baseHistory = (unit: SeedUnit): HistoryEntry[] => {
 
 export function MasterLedger() {
   usePageTitle('Central · Master Ledger')
-  const { data, dispatch } = useAppData()
+  const { data, dispatch, reload } = useAppData()
   const { user } = useAuth()
+  // Only the Property Custodian may edit units; the second approver reads the ledger.
+  const canEdit = user?.role === 'CENTRAL_CUSTODIAN'
   const { showToast } = useToast()
 
   const [query, setQuery] = useState('')
@@ -85,6 +132,36 @@ export function MasterLedger() {
   const [serialDraft, setSerialDraft] = useState('')
   const [unitLogs, setUnitLogs] = useState<Record<string, HistoryEntry[]>>({})
   const [itemLogs, setItemLogs] = useState<Record<string, HistoryEntry[]>>({})
+  const [serverHistory, setServerHistory] = useState<Record<string, HistoryEntry[]>>({})
+  const [statusDraft, setStatusDraft] = useState<InventoryStatus | ''>('')
+  const [statusError, setStatusError] = useState('')
+  const [statusLogs, setStatusLogs] = useState<Record<string, HistoryEntry[]>>({})
+
+  async function loadHistory(assetId: string) {
+    try {
+      const detail = await get<{
+        history?: Array<{ event: string; actor: string | null; at: string; detail: string | null }>
+      }>(`/units/${encodeURIComponent(assetId)}`)
+      const entries = (detail.history ?? []).map((entry) => ({
+        event: entry.detail ? `${entry.event} · ${entry.detail}` : entry.event,
+        meta: `${new Date(entry.at).toLocaleString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+          timeZone: 'Asia/Manila',
+        })} · ${entry.actor ?? 'System'}`,
+      }))
+      setServerHistory((current) => ({ ...current, [assetId]: entries }))
+    } catch {
+      // Keep the derived history shown by the fallback below.
+    }
+  }
+
+  useEffect(() => {
+    if (openId) void loadHistory(openId)
+  }, [openId])
   const closeRef = useRef<HTMLButtonElement>(null)
 
   const openUnit = data.units.find((unit) => unit.assetId === openId)
@@ -122,6 +199,61 @@ export function MasterLedger() {
   function openRecord(unit: SeedUnit) {
     setOpenId(unit.assetId)
     setSerialDraft(unit.serialNumber ?? '')
+    setStatusDraft('')
+    setStatusError('')
+  }
+
+  function changeStatus() {
+    if (!openUnit) return
+    if (!statusDraft) {
+      setStatusError('Choose the new status first.')
+      return
+    }
+    const refused = statusChangeError(openUnit, statusDraft)
+    if (refused) {
+      setStatusError(refused)
+      showToast('error', 'Status change refused', refused)
+      return
+    }
+    const from = openUnit.inventoryStatus
+    const actor = user?.name ?? 'Property Custodian'
+    dispatch({ type: 'unit/patch', id: openUnit.assetId, patch: { inventoryStatus: statusDraft } })
+    dispatch({
+      type: 'audit/log',
+      entry: {
+        id: crypto.randomUUID(),
+        at: new Date().toISOString(),
+        actor,
+        actorId: user?.id ?? 'demo-user',
+        account: user?.email ?? 'demo@eduasset.local',
+        action: 'STATUS_CHANGED',
+        entityType: 'UNIT',
+        entityId: openUnit.assetId,
+        detail: `${from} → ${statusDraft}`,
+      },
+    })
+    setStatusLogs((current) => ({
+      ...current,
+      [openUnit.assetId]: [
+        ...(current[openUnit.assetId] ?? []),
+        { event: `Status changed ${from} → ${statusDraft}`, meta: `Just now · ${actor}` },
+      ],
+    }))
+    setStatusError('')
+    setStatusDraft('')
+    showToast('success', 'Status changed', `${openUnit.assetId} is now ${statusDraft}.`)
+  }
+
+  async function reprintLabel() {
+    if (!openUnit) return
+    try {
+      // Records the reprint in the unit's audit history before printing.
+      await post(`/units/${encodeURIComponent(openUnit.assetId)}/reprint-qr`)
+      void loadHistory(openUnit.assetId)
+    } catch (error) {
+      showToast('warning', 'Reprint not recorded', errorMessage(error))
+    }
+    window.print()
   }
 
   function clearFilters() {
@@ -130,28 +262,19 @@ export function MasterLedger() {
     setInventory('all')
   }
 
-  function saveSerial() {
+  async function saveSerial() {
     if (!openUnit) return
     const serial = serialDraft.trim()
-    dispatch({
-      type: 'unit/patch',
-      id: openUnit.assetId,
-      patch: { serialNumber: serial || null },
-    })
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Property Custodian',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: 'SERIAL_UPDATED',
-        entityType: 'UNIT',
-        entityId: openUnit.assetId,
-        detail: `Manufacturer serial updated to ${serial || 'none'}; asset ID and QR code unchanged.`,
-      },
-    })
+    try {
+      await patch(`/units/${encodeURIComponent(openUnit.assetId)}`, {
+        serialNumber: serial || null,
+      })
+    } catch (error) {
+      showToast('error', 'Serial not saved', errorMessage(error))
+      return
+    }
+    await reload()
+    void loadHistory(openUnit.assetId)
     setUnitLogs((current) => ({
       ...current,
       [openUnit.assetId]: [
@@ -169,28 +292,23 @@ export function MasterLedger() {
     )
   }
 
-  function toggleOneToOne() {
+  async function toggleOneToOne() {
     if (!openUnit || !openItem) return
     const next = !openItem.requireOneToOne
+    try {
+      await patch(`/units/${encodeURIComponent(openUnit.assetId)}`, { requireOneToOne: next })
+    } catch (error) {
+      showToast('error', 'Setting not saved', errorMessage(error))
+      return
+    }
+    // Items are reference data on the client; mirror the saved flag locally.
     dispatch({
       type: 'item/patch',
       id: openItem.itemId,
       patch: { requireOneToOne: next },
     })
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Property Custodian',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: next ? 'ITEM_1TO1_ENABLED' : 'ITEM_1TO1_DISABLED',
-        entityType: 'ITEM',
-        entityId: openItem.itemId,
-        detail: `${openItem.name}: Require 1-to-1 Return ${next ? 'enabled' : 'disabled'}.`,
-      },
-    })
+    await reload()
+    void loadHistory(openUnit.assetId)
     setItemLogs((current) => ({
       ...current,
       [openItem.itemId]: [
@@ -210,12 +328,25 @@ export function MasterLedger() {
     )
   }
 
+  // The server's append-only history wins; the derived history is a fallback while it loads
+  // or if the request fails.
+  const serverEntries = openUnit ? serverHistory[openUnit.assetId] : undefined
   const history = openUnit
-    ? [
-        ...baseHistory(openUnit),
-        ...(unitLogs[openUnit.assetId] ?? []),
-        ...(itemLogs[openUnit.itemId] ?? []),
-      ]
+    ? serverEntries
+      ? [
+          ...serverEntries,
+          ...(itemLogs[openUnit.itemId] ?? []),
+          ...(statusLogs[openUnit.assetId] ?? []),
+        ]
+      : [
+          ...baseHistory(openUnit),
+          ...(unitLogs[openUnit.assetId] ?? []),
+          ...(itemLogs[openUnit.itemId] ?? []),
+          ...(statusLogs[openUnit.assetId] ?? []),
+        ]
+    : []
+  const nextStatuses = openUnit
+    ? ALL_STATUSES.filter((status) => !statusChangeError(openUnit, status))
     : []
 
   return (
@@ -230,10 +361,12 @@ export function MasterLedger() {
         title="Master property & supply ledger"
         description="One unit, one record, one QR code. Inventory status and health state are tracked separately."
         actions={
+          canEdit ? (
           <Link to="/central/receive" className={buttonStyles('primary')}>
             <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
             Receive new items
           </Link>
+          ) : undefined
         }
       />
 
@@ -298,7 +431,7 @@ export function MasterLedger() {
 
       <section className="flex flex-col gap-3">
         <p role="status" className="text-[13px] text-muted">
-          Showing {rows.length} of {data.units.length} units (sample data)
+          Showing {rows.length} of {data.units.length} units
         </p>
 
         {rows.length === 0 ? (
@@ -483,8 +616,9 @@ export function MasterLedger() {
                   </span>
                 </div>
               </div>
+              {canEdit ? (
               <div className="flex flex-col gap-1.5">
-                <Button variant="secondary" size="sm" onClick={() => window.print()}>
+                <Button variant="secondary" size="sm" onClick={() => void reprintLabel()}>
                   <QrCode className="h-4 w-4" aria-hidden="true" />
                   Reprint QR label
                 </Button>
@@ -492,6 +626,7 @@ export function MasterLedger() {
                   Prints one label with the asset ID under the code.
                 </span>
               </div>
+              ) : null}
             </div>
 
             <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3">
@@ -522,6 +657,50 @@ export function MasterLedger() {
               ))}
             </dl>
 
+            {canEdit ? (
+              <>
+            <div className="flex flex-col gap-1.5 rounded-card border border-line p-4">
+              <label htmlFor="unit-status" className="text-xs font-medium text-muted">
+                Change inventory status
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <Select
+                  id="unit-status"
+                  value={statusDraft}
+                  onChange={(event) => {
+                    setStatusDraft(event.target.value as InventoryStatus | '')
+                    setStatusError('')
+                  }}
+                  aria-invalid={statusError ? true : undefined}
+                  aria-describedby="unit-status-help"
+                  className="min-w-[180px] flex-1"
+                >
+                  <option value="">Choose new status</option>
+                  {ALL_STATUSES.filter((status) => status !== openUnit.inventoryStatus).map(
+                    (status) => (
+                      <option key={status} value={status}>
+                        {status}
+                        {nextStatuses.includes(status) ? '' : ' (not allowed)'}
+                      </option>
+                    ),
+                  )}
+                </Select>
+                <Button onClick={changeStatus}>Change status</Button>
+              </div>
+              {statusError ? (
+                <span role="alert" className="text-xs font-medium text-danger">
+                  {statusError}
+                </span>
+              ) : null}
+              <span id="unit-status-help" className="text-xs leading-relaxed text-muted">
+                {nextStatuses.length
+                  ? `Allowed from ${openUnit.inventoryStatus}: ${nextStatuses.join(', ')}.`
+                  : `${openUnit.inventoryStatus} is final; no further status changes are allowed.`}{' '}
+                The server has no status endpoint yet, so this change stays in this browser until
+                the data is reloaded.
+              </span>
+            </div>
+
             <div className="flex flex-col gap-1.5 rounded-card border border-line p-4">
               <label htmlFor="unit-serial" className="text-xs font-medium text-muted">
                 Edit manufacturer serial (optional)
@@ -534,7 +713,7 @@ export function MasterLedger() {
                   placeholder="e.g. CR3V3P-88120"
                   className="min-w-[180px] flex-1"
                 />
-                <Button onClick={saveSerial}>Save serial</Button>
+                <Button onClick={() => void saveSerial()}>Save serial</Button>
               </div>
               <span className="text-xs leading-relaxed text-muted">
                 Optional. Changing the serial does not change the asset ID or QR code.
@@ -546,7 +725,7 @@ export function MasterLedger() {
                 <input
                   type="checkbox"
                   checked={Boolean(openItem?.requireOneToOne)}
-                  onChange={toggleOneToOne}
+                  onChange={() => void toggleOneToOne()}
                   className="h-5 w-5 accent-rust"
                 />
                 <span>Require 1-to-1 Return</span>
@@ -560,6 +739,8 @@ export function MasterLedger() {
                 {openUnit.itemName}.
               </span>
             </div>
+              </>
+            ) : null}
 
             <div className="flex flex-col gap-2">
               <h3 className="text-[15px] font-semibold text-ink">History (uneditable audit log)</h3>
@@ -580,7 +761,7 @@ export function MasterLedger() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {openUnit.category === 'DURABLE' ? (
+              {canEdit && openUnit.category === 'DURABLE' ? (
                 <Link to="/central/repairs" className={buttonStyles('secondary')}>
                   <Wrench className="h-4 w-4" aria-hidden="true" />
                   Repair &amp; BER

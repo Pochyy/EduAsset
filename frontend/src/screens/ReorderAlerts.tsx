@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { errorMessage, openFile, post, put } from '../lib/api'
 import {
   CircleCheck,
   FileText,
@@ -61,7 +62,7 @@ const alertTone = (entry: DerivedRow): 'success' | 'warning' | 'danger' | 'neutr
 
 export function ReorderAlerts() {
   usePageTitle('Central · Reorder Alerts')
-  const { data, dispatch } = useAppData()
+  const { data, reload } = useAppData()
   const { showToast } = useToast()
   const policy = data.policy
   const items = data.forecast
@@ -74,14 +75,6 @@ export function ReorderAlerts() {
   const [bufferDraft, setBufferDraft] = useState('')
   const [tried, setTried] = useState(false)
   const [policyOpen, setPolicyOpen] = useState(false)
-  const timer = useRef<number | null>(null)
-
-  useEffect(
-    () => () => {
-      if (timer.current) window.clearTimeout(timer.current)
-    },
-    [],
-  )
 
   const derived = useMemo<DerivedRow[]>(
     () =>
@@ -143,17 +136,21 @@ export function ReorderAlerts() {
     bufferNumber >= 0 &&
     bufferNumber <= 30
 
-  function recalculate() {
+  async function recalculate() {
     setLoading(true)
-    if (timer.current) window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => {
-      setLoading(false)
+    try {
+      await post('/reorder-alerts/recalculate')
+      await reload()
       showToast(
         'info',
         'Forecast recalculated',
         'Burn rates use 14/42-day issuance windows and last-term seasonality.',
       )
-    }, 1400)
+    } catch (error) {
+      showToast('error', 'Recalculation failed', errorMessage(error))
+    } finally {
+      setLoading(false)
+    }
   }
 
   function openSettings(row: ForecastRow) {
@@ -163,16 +160,21 @@ export function ReorderAlerts() {
     setTried(false)
   }
 
-  function saveSettings(event: FormEvent<HTMLFormElement>) {
+  async function saveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setTried(true)
     if (!draftsValid || !editingRow) return
 
-    dispatch({
-      type: 'forecast/update',
-      id: editingRow.id,
-      patch: { lead: leadNumber, buffer: bufferNumber },
-    })
+    try {
+      await put(`/items/${encodeURIComponent(editingRow.itemId)}/forecast-settings`, {
+        leadTimeDays: leadNumber,
+        safetyBufferDays: bufferNumber,
+      })
+    } catch (error) {
+      showToast('error', 'Settings not saved', errorMessage(error))
+      return
+    }
+    await reload()
     setEditingId(null)
     showToast(
       'success',
@@ -181,13 +183,18 @@ export function ReorderAlerts() {
     )
   }
 
-  function downloadPr() {
-    setPrId(null)
-    showToast(
-      'info',
-      'Download prepared',
-      'Prototype: the PDF export connects to the backend in the build.',
-    )
+  async function downloadPr() {
+    if (!prRow) return
+    try {
+      // Records the print in the audit log and returns the backend-rendered PDF.
+      await openFile(
+        'POST',
+        `/items/${encodeURIComponent(prRow.itemId)}/purchase-requisition/print`,
+      )
+      setPrId(null)
+    } catch (error) {
+      showToast('error', 'PR form not available', errorMessage(error))
+    }
   }
 
   const prFields = prRow && prCalc
@@ -231,7 +238,7 @@ export function ReorderAlerts() {
               <SlidersHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
               Policy settings
             </Button>
-            <Button variant="secondary" onClick={recalculate} disabled={loading}>
+            <Button variant="secondary" onClick={() => void recalculate()} disabled={loading}>
               <RefreshCw
                 className={cn(
                   'h-[18px] w-[18px]',
@@ -378,7 +385,7 @@ export function ReorderAlerts() {
               <Printer className="h-4 w-4" aria-hidden="true" />
               Print PR
             </Button>
-            <Button onClick={downloadPr}>Download PR</Button>
+            <Button onClick={() => void downloadPr()}>Download PR</Button>
           </>
         }
       >

@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
 import { portalHome } from './lib/utils'
 import type { Portal } from './types'
 import { AppShell } from './components/layout/AppShell'
+import { canOpen } from './components/layout/nav'
 import { CentralDashboard } from './screens/CentralDashboard'
 import { LabDashboard } from './screens/LabDashboard'
 import { LabInventory } from './screens/LabInventory'
@@ -32,6 +33,16 @@ function RequireAuth({ portal, children }: { portal: Portal; children: ReactNode
   return <>{children}</>
 }
 
+/** Sends a role away from a screen it may not use (e.g. the second approver from Audit Queue). */
+function RequireRole({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  const { pathname } = useLocation()
+  if (user && !canOpen(pathname, user.role)) {
+    return <Navigate to={portalHome(user.portal)} replace />
+  }
+  return <>{children}</>
+}
+
 function Landing() {
   const { user } = useAuth()
   return <Navigate to={user ? portalHome(user.portal) : '/login'} replace />
@@ -47,7 +58,9 @@ export default function App() {
         path="/central"
         element={
           <RequireAuth portal="central">
-            <AppShell portal="central" />
+            <RequireRole>
+              <AppShell portal="central" />
+            </RequireRole>
           </RequireAuth>
         }
       >

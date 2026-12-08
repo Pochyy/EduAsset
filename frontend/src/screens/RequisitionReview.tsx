@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { ClipboardList, SlidersHorizontal } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
-import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { errorMessage, post } from '../lib/api'
 import {
   formatShortDate,
   formatVariance,
@@ -97,9 +97,9 @@ const varianceSurface = (band: VarianceBand) =>
 
 export function RequisitionReview() {
   usePageTitle('Central · Requisition Review')
-  const { data, dispatch } = useAppData()
-  const { user } = useAuth()
+  const { data, reload } = useAppData()
   const { showToast } = useToast()
+  const [saving, setSaving] = useState(false)
 
   const [tab, setTab] = useState<QueueTab>('locked')
   const [reviewingId, setReviewingId] = useState<string | null>(null)
@@ -148,35 +148,25 @@ export function RequisitionReview() {
     setTried(false)
   }
 
-  function submitDecision() {
+  async function submitDecision() {
     if (!reviewing) return
     if (decision === 'reject' && reason.trim().length < 10) {
       setTried(true)
       return
     }
 
-    const reviewer = user?.name ?? 'Property Custodian'
-    dispatch({
-      type: 'requisition/decide',
-      id: reviewing.requisitionId,
-      decision,
-      note: reason.trim(),
-      reviewer,
-    })
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: reviewer,
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: 'REQUISITION_DECIDED',
-        entityType: 'REQUISITION',
-        entityId: reviewing.requisitionId,
-        detail: `${reviewing.requisitionId} ${decision === 'approve' ? 'approved' : 'rejected'}${reason.trim() ? `: ${reason.trim()}` : '.'}`,
-      },
-    })
+    const path = `/requisitions/${encodeURIComponent(reviewing.requisitionId)}`
+    setSaving(true)
+    try {
+      if (decision === 'approve') await post(`${path}/approve`)
+      else await post(`${path}/reject`, { reason: reason.trim() })
+    } catch (error) {
+      showToast('error', 'Decision not saved', errorMessage(error))
+      return
+    } finally {
+      setSaving(false)
+    }
+    await reload()
     setReviewingId(null)
     showToast(
       'success',
@@ -350,7 +340,8 @@ export function RequisitionReview() {
             </Button>
             <Button
               variant={decision === 'reject' ? 'danger' : 'primary'}
-              onClick={submitDecision}
+              onClick={() => void submitDecision()}
+              disabled={saving}
             >
               {decision === 'reject' ? 'Reject requisition' : 'Approve requisition'}
             </Button>

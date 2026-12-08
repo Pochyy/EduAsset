@@ -13,6 +13,8 @@ export interface AuthUser {
   email: string
   role: Role
   portal: Portal
+  /** The lab a lab-portal user belongs to; null for central users. */
+  labId?: string | null
 }
 
 export interface SeedUser {
@@ -195,6 +197,11 @@ export interface SeedAuditFlag {
   reviewNote: string | null
   reviewedBy: string | null
   reviewedAt: string | null
+  /**
+   * Raised in this browser by a screen whose backend endpoint does not exist yet (e.g. a rejected
+   * replacement). Kept across reloads of server data and reviewed locally.
+   */
+  localOnly?: boolean
 }
 
 export interface SeedAuditEntry {

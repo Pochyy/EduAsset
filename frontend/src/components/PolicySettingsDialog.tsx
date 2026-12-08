@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Info } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
-import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { errorMessage, put } from '../lib/api'
 import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { Field, Input } from './ui/Field'
@@ -44,9 +44,9 @@ const draftsFrom = (policy: {
 })
 
 export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProps) {
-  const { data, dispatch } = useAppData()
-  const { user } = useAuth()
+  const { data, reload } = useAppData()
   const { showToast } = useToast()
+  const [saving, setSaving] = useState(false)
   const [drafts, setDrafts] = useState<Drafts>(() => draftsFrom(data.policy))
   const [tried, setTried] = useState(false)
 
@@ -120,14 +120,14 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
     dormantValid &&
     lotCutoffValid
 
-  function save(event: FormEvent<HTMLFormElement>) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setTried(true)
     if (!valid) return
 
-    dispatch({
-      type: 'policy/update',
-      patch: {
+    setSaving(true)
+    try {
+      await put('/settings/policy', {
         varianceNormalPct: normal,
         varianceLockPct: lock,
         forecastWindowDays: forecastWindow,
@@ -136,22 +136,14 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
         berThresholdPct: berThreshold,
         dormantDays,
         lotUnitCostCutoff: lotCutoff,
-      },
-    })
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Property Custodian',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: 'POLICY_UPDATED',
-        entityType: 'POLICY',
-        entityId: 'POLICY',
-        detail: `Policy updated: variance ${normal}% / ${lock}%, forecast ${forecastWindow}/${lowVolumeWindow} days, threshold ${lowVolumeThreshold} issues, BER ${berThreshold}%, dormancy ${dormantDays} days, lot cut-off ${lotCutoff}.`,
-      },
-    })
+      })
+    } catch (error) {
+      showToast('error', 'Policy not saved', errorMessage(error))
+      return
+    } finally {
+      setSaving(false)
+    }
+    await reload()
     showToast(
       'success',
       'Policy settings updated',
@@ -172,7 +164,7 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="policy-settings">
+          <Button type="submit" form="policy-settings" disabled={saving}>
             Save policy
           </Button>
         </>

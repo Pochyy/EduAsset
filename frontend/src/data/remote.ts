@@ -1,0 +1,228 @@
+// Loads live records from the backend and maps them onto the shapes the screens already use.
+// Collections the backend has no endpoint for yet (repairs, lots, condemnations, replacements,
+// the audit log, intake) are not touched and keep their seed values.
+
+import { get, getAllPages } from '../lib/api'
+import type { ForecastRow } from './reorder'
+import type {
+  AuthUser,
+  PolicySettings,
+  SeedAuditFlag,
+  SeedRequisition,
+  SeedTurnover,
+  SeedUnit,
+  SeedWorkOrder,
+} from '../types'
+
+export interface UnitDto {
+  assetId: string
+  itemId: string
+  itemName: string
+  category: string
+  location: string
+  labId: string | null
+  inventoryStatus: string
+  healthState: string
+  deliveryRecordId: string
+  deliveryDate: string
+  serialNumber: string | null
+  issuedEver: boolean
+  linkedMachineId: string | null
+  slotId: string | null
+  pendingDisbursement: boolean
+  requireOneToOne: boolean
+  qrPayload: string
+  cumulativeRepairCost: number | null
+}
+
+export interface RequisitionDto {
+  requisitionId: string
+  labId: string
+  itemId: string
+  itemName: string
+  quantity: number
+  unit: string
+  baselineVolume: number | null
+  expectedVolume: number | null
+  currentTermVolume: number | null
+  variancePercent: number | null
+  band: SeedRequisition['band']
+  weeksElapsed: number
+  weeksInTerm: number
+  status: string
+  justification: string | null
+  requestedBy: string | null
+  requestedAt: string
+  decidedBy: string | null
+  decidedAt: string | null
+  decisionReason: string | null
+}
+
+export interface TurnoverDto {
+  turnoverId: string
+  machineId: string
+  slotId: string | null
+  itemId: string
+  location: string
+  oldAssetId: string | null
+  oldStatus: SeedTurnover['oldStatus']
+  newAssetId: string
+  status: string
+  exceptionType: SeedTurnover['exceptionType']
+  exceptionReason: string | null
+  requestedAt: string
+}
+
+export interface WorkOrderDto {
+  workOrderId: string
+  assetId: string
+  title: string
+  description: string
+  status: string
+  quoteAmount: number | null
+  berPercent: number | null
+  reportedAt: string
+  closedAt: string | null
+}
+
+export interface ForecastDto {
+  itemId: string
+  name: string
+  stock: number
+  leadTimeDays: number
+  safetyBufferDays: number
+  purchaseRequisitionId?: string
+}
+
+export const toUnit = (u: UnitDto): SeedUnit => ({
+  assetId: u.assetId,
+  itemId: u.itemId,
+  itemName: u.itemName,
+  category: u.category,
+  location: u.location,
+  inventoryStatus: u.inventoryStatus,
+  healthState: u.healthState,
+  deliveryRecordId: u.deliveryRecordId,
+  deliveryDate: u.deliveryDate,
+  serialNumber: u.serialNumber,
+  linkedMachineId: u.linkedMachineId,
+  slotId: u.slotId,
+  issuedEver: u.issuedEver,
+  pendingDisbursement: u.pendingDisbursement,
+})
+
+export const toRequisition = (r: RequisitionDto): SeedRequisition => ({
+  requisitionId: r.requisitionId,
+  labId: r.labId,
+  itemId: r.itemId,
+  quantity: r.quantity,
+  unit: r.unit,
+  baselineVolume: Number(r.baselineVolume ?? 0),
+  expectedVolume: r.expectedVolume == null ? null : Number(r.expectedVolume),
+  currentTermVolume: Number(r.currentTermVolume ?? 0),
+  variancePercent: r.variancePercent == null ? null : Number(r.variancePercent),
+  band: r.band,
+  weeksElapsed: r.weeksElapsed,
+  weeksInTerm: r.weeksInTerm,
+  status: r.status,
+  requestedAt: r.requestedAt,
+  justification: r.justification,
+  reviewNote: r.decisionReason,
+  reviewedBy: r.decidedBy,
+  reviewedAt: r.decidedAt,
+})
+
+export const toTurnover = (t: TurnoverDto): SeedTurnover => ({
+  turnoverId: t.turnoverId,
+  machineId: t.machineId,
+  slotId: t.slotId,
+  location: t.location,
+  itemId: t.itemId,
+  oldAssetId: t.oldAssetId,
+  oldStatus: t.oldStatus,
+  newAssetId: t.newAssetId,
+  status: t.status,
+  requestedAt: t.requestedAt,
+  exceptionType: t.exceptionType,
+  exceptionReason: t.exceptionReason,
+})
+
+export const toWorkOrder = (w: WorkOrderDto): SeedWorkOrder => ({
+  workOrderId: w.workOrderId,
+  assetId: w.assetId,
+  title: w.title,
+  description: w.description,
+  reportedAt: w.reportedAt,
+  status: w.status,
+  quoteAmount: w.quoteAmount == null ? null : Number(w.quoteAmount),
+  berPercent: w.berPercent == null ? null : Number(w.berPercent),
+  closedAt: w.closedAt,
+})
+
+export const toPolicy = (p: Record<keyof PolicySettings, number | string>): PolicySettings => ({
+  varianceNormalPct: Number(p.varianceNormalPct),
+  varianceLockPct: Number(p.varianceLockPct),
+  forecastWindowDays: Number(p.forecastWindowDays),
+  lowVolumeWindowDays: Number(p.lowVolumeWindowDays),
+  lowVolumeIssueThreshold: Number(p.lowVolumeIssueThreshold),
+  berThresholdPct: Number(p.berThresholdPct),
+  dormantDays: Number(p.dormantDays),
+  lotUnitCostCutoff: Number(p.lotUnitCostCutoff),
+})
+
+/** Overlays the server's stock, lead time, buffer and PR number onto the forecast rows. */
+export function mergeForecast(rows: ForecastRow[], remote: ForecastDto[]): ForecastRow[] {
+  const byItem = new Map(remote.map((r) => [r.itemId, r]))
+  return rows.map((row) => {
+    const r = byItem.get(row.itemId)
+    if (!r) return row
+    return {
+      ...row,
+      stock: r.stock,
+      lead: r.leadTimeDays,
+      buffer: r.safetyBufferDays,
+      prNumber: r.purchaseRequisitionId ?? row.prNumber,
+    }
+  })
+}
+
+export interface RemoteSnapshot {
+  units?: SeedUnit[]
+  requisitions?: SeedRequisition[]
+  turnovers?: SeedTurnover[]
+  workOrders?: SeedWorkOrder[]
+  auditFlags?: SeedAuditFlag[]
+  policy?: PolicySettings
+  forecast?: ForecastDto[]
+}
+
+/** Fetches everything the signed-in role is allowed to read. */
+export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
+  const role = user.role
+  const isCustodian = role === 'CENTRAL_CUSTODIAN'
+  const isLab = role === 'LAB_ASSISTANT' || role === 'LAB_MANAGER'
+  const canSeeOps = isCustodian || isLab
+
+  const [units, requisitions, turnovers, workOrders, auditFlags, policy, forecast] =
+    await Promise.all([
+      getAllPages<UnitDto>('/units'),
+      canSeeOps ? getAllPages<RequisitionDto>('/requisitions') : undefined,
+      canSeeOps ? getAllPages<TurnoverDto>('/turnovers') : undefined,
+      canSeeOps ? getAllPages<WorkOrderDto>('/work-orders') : undefined,
+      isCustodian ? getAllPages<SeedAuditFlag>('/audit-flags') : undefined,
+      isCustodian
+        ? get<Record<keyof PolicySettings, number>>('/settings/policy')
+        : undefined,
+      isCustodian ? get<ForecastDto[]>('/reorder-alerts') : undefined,
+    ])
+
+  return {
+    units: units.map(toUnit),
+    requisitions: requisitions?.map(toRequisition),
+    turnovers: turnovers?.map(toTurnover),
+    workOrders: workOrders?.map(toWorkOrder),
+    auditFlags: auditFlags,
+    policy: policy ? toPolicy(policy) : undefined,
+    forecast,
+  }
+}

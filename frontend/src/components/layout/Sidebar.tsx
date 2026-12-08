@@ -2,7 +2,8 @@ import { NavLink } from 'react-router-dom'
 import type { Portal } from '../../types'
 import { cn } from '../../lib/utils'
 import { useQueueCounts } from '../../data/counts'
-import { navFor } from './nav'
+import { useAuth } from '../../context/AuthContext'
+import { navFor, navForRole } from './nav'
 
 interface SidebarProps {
   portal: Portal
@@ -11,13 +12,15 @@ interface SidebarProps {
 
 export function Sidebar({ portal, className }: SidebarProps) {
   const counts = useQueueCounts()
+  const { user } = useAuth()
+  const groups = user ? navForRole(portal, user.role) : navFor(portal)
 
   return (
     <nav
       aria-label="Main menu"
       className={cn('flex flex-col gap-0.5 bg-[linear-gradient(180deg,#FFF7C2_0%,#FFEB70_50%,#FFDF3A_100%)] px-4 pb-7 pt-5', className)}
     >
-      {navFor(portal).map((group) => (
+      {groups.map((group) => (
         <div key={group.label}>
           <div className="px-3 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-warm-muted">
             {group.label}

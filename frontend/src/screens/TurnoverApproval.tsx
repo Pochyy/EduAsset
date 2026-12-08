@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Check, Info, Lock, Repeat } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
-import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { errorMessage, put } from '../lib/api'
 import {
   activeUnitForSlot,
   formatShortDate,
@@ -123,8 +123,8 @@ function TurnoverSteps({
 
 export function TurnoverApproval() {
   usePageTitle('Central · Turnover Approval')
-  const { data, dispatch } = useAppData()
-  const { user } = useAuth()
+  const { data, reload } = useAppData()
+  const [saving, setSaving] = useState(false)
   const { showToast } = useToast()
   const [confirmId, setConfirmId] = useState<string | null>(null)
 
@@ -133,98 +133,18 @@ export function TurnoverApproval() {
   )
   const confirming = turnovers.find((turnover) => turnover.turnoverId === confirmId)
 
-  function release(turnover: SeedTurnover) {
-    const oldUnit = turnover.oldAssetId
-      ? data.units.find((unit) => unit.assetId === turnover.oldAssetId)
-      : undefined
-    const machine = data.units.find((unit) => unit.assetId === turnover.machineId)
-    const existingNew = data.units.find((unit) => unit.assetId === turnover.newAssetId)
-    const activeInSlot = activeUnitForSlot(turnover.slotId ?? '', data.units)
-
-    if (activeInSlot && activeInSlot.assetId !== turnover.oldAssetId) {
-      showToast(
-        'error',
-        'Slot is occupied',
-        `${activeInSlot.assetId} is still IN_USE in this slot. Return it before releasing another unit.`,
-      )
+  async function release(turnover: SeedTurnover) {
+    // The server enforces the slot, spent-unit and new-unit rules (API-CONTRACT §6).
+    setSaving(true)
+    try {
+      await put(`/turnovers/${encodeURIComponent(turnover.turnoverId)}/approve`)
+    } catch (error) {
+      showToast('error', 'Release refused', errorMessage(error))
       return
+    } finally {
+      setSaving(false)
     }
-    if (
-      !turnover.exceptionType &&
-      (!oldUnit ||
-        !['RETURNED_EMPTY', 'RETURNED_PARTIAL'].includes(oldUnit.inventoryStatus))
-    ) {
-      showToast(
-        'error',
-        'Spent unit is not returned',
-        'The old unit must be scanned as RETURNED_EMPTY or RETURNED_PARTIAL before release.',
-      )
-      return
-    }
-    if (
-      existingNew &&
-      (existingNew.inventoryStatus !== 'IN_STOCK' || Boolean(existingNew.slotId))
-    ) {
-      showToast(
-        'error',
-        'New unit is not available',
-        `${turnover.newAssetId} is not IN_STOCK with an empty slot. Choose another candidate.`,
-      )
-      return
-    }
-
-    const oldStatus = turnover.oldStatus ?? 'RETURNED_EMPTY'
-    const newUnit: SeedUnit = existingNew
-      ? {
-          ...existingNew,
-          inventoryStatus: 'IN_USE',
-          location: oldUnit?.location ?? machine?.location ?? existingNew.location,
-          linkedMachineId: turnover.machineId,
-          slotId: turnover.slotId,
-          issuedEver: true,
-          pendingDisbursement: false,
-        }
-      : {
-          assetId: turnover.newAssetId,
-          itemId: turnover.itemId,
-          itemName: itemNameOf(data.items, turnover.itemId),
-          category: 'CONSUMABLE',
-          location: oldUnit?.location ?? machine?.location ?? 'WIL Lab',
-          inventoryStatus: 'IN_USE',
-          healthState: 'NOT_APPLICABLE',
-          deliveryRecordId: oldUnit?.deliveryRecordId ?? `TO-${turnover.turnoverId}`,
-          deliveryDate: new Date().toISOString().slice(0, 10),
-          serialNumber: null,
-          issuedEver: true,
-          linkedMachineId: turnover.machineId,
-          slotId: turnover.slotId,
-          pendingDisbursement: false,
-        }
-
-    dispatch({
-      type: 'turnover/release',
-      turnoverId: turnover.turnoverId,
-      oldUnitId: turnover.oldAssetId,
-      oldStatus,
-      newUnit,
-    })
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Property Custodian',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: turnover.exceptionType ? 'TURNOVER_EXCEPTION_APPROVED' : 'TURNOVER_RELEASED',
-        entityType: 'UNIT',
-        entityId: turnover.newAssetId,
-        detail: `${turnover.newAssetId} released into ${turnover.machineId}/${slotNameFor(
-          data.machineSlots,
-          turnover.slotId,
-        )}${turnover.exceptionType ? ` after a ${exceptionLabel(turnover.exceptionType)?.toLowerCase()} exception` : ''}.`,
-      },
-    })
+    await reload()
     setConfirmId(null)
     showToast(
       'success',
@@ -356,8 +276,9 @@ export function TurnoverApproval() {
               Cancel
             </Button>
             <Button
+              disabled={saving}
               onClick={() => {
-                if (confirming) release(confirming)
+                if (confirming) void release(confirming)
               }}
             >
               Release unit

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { errorMessage, post } from '../lib/api'
 import { formatShortDate } from '../lib/lab'
 import { usePageTitle } from '../lib/usePageTitle'
 import type { SeedAuditFlag } from '../types'
@@ -97,9 +98,10 @@ const actionFor = (flag: SeedAuditFlag): { to: string; label: string } => {
 
 export function AuditQueue() {
   usePageTitle('Central · Audit Queue')
-  const { data, dispatch } = useAppData()
+  const { data, dispatch, reload } = useAppData()
   const { user } = useAuth()
   const { showToast } = useToast()
+  const [saving, setSaving] = useState(false)
 
   const [tab, setTab] = useState<FlagTab>('pattern')
   const [reviewingId, setReviewingId] = useState<string | null>(null)
@@ -124,33 +126,35 @@ export function AuditQueue() {
     setTried(false)
   }
 
-  function saveReview() {
+  async function saveReview() {
     if (!reviewingId) return
     if (note.trim().length < 10) {
       setTried(true)
       return
     }
-    const reviewer = user?.name ?? 'Property Custodian'
-    dispatch({
-      type: 'audit/review',
-      id: reviewingId,
-      note: note.trim(),
-      reviewer,
-    })
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: reviewer,
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: 'AUDIT_FLAG_REVIEWED',
-        entityType: 'AUDIT_FLAG',
-        entityId: reviewingId,
-        detail: note.trim(),
-      },
-    })
+    const flag = data.auditFlags.find((entry) => entry.id === reviewingId)
+    if (flag?.localOnly) {
+      // Raised in this browser (no server record yet), so it is reviewed here too.
+      dispatch({
+        type: 'audit/review',
+        id: flag.id,
+        note: note.trim(),
+        reviewer: user?.name ?? 'Property Custodian',
+      })
+      setReviewingId(null)
+      showToast('success', 'Flag reviewed', 'Your note is saved with the flag.')
+      return
+    }
+    setSaving(true)
+    try {
+      await post(`/audit-flags/${encodeURIComponent(reviewingId)}/review`, { note: note.trim() })
+    } catch (error) {
+      showToast('error', 'Review not saved', errorMessage(error))
+      return
+    } finally {
+      setSaving(false)
+    }
+    await reload()
     setReviewingId(null)
     showToast('success', 'Flag reviewed', 'Your note is saved in the audit trail.')
   }
@@ -290,7 +294,9 @@ export function AuditQueue() {
                       >
                         Cancel
                       </Button>
-                      <Button onClick={saveReview}>Save review</Button>
+                      <Button onClick={() => void saveReview()} disabled={saving}>
+                        Save review
+                      </Button>
                     </>
                   ) : null}
                 </div>

@@ -68,7 +68,7 @@ public class AuditFlagEntity {
     }
 
     /**
-     * Records the Custodian's review (API-CONTRACT ง7). Called once: the audit queue refuses a
+     * Records the Custodian's review (API-CONTRACT ยง7). Called once: the audit queue refuses a
      * second review with a 409, because the note, the reviewer and the timestamp are the record of
      * who cleared a flagged pattern and overwriting them would erase it.
      *

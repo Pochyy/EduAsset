@@ -4,13 +4,15 @@ import { useAppData } from '../context/AppDataContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { formatShortDate } from '../lib/lab'
+import { errorMessage, verifyCredentials } from '../lib/api'
+import { seed } from '../data/seed'
 import { usePageTitle } from '../lib/usePageTitle'
 import { cn } from '../lib/utils'
 import type { SeedAuditFlag } from '../types'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
-import { Input, Select } from '../components/ui/Field'
+import { Field, Input, Select } from '../components/ui/Field'
 import { PageHeader } from '../components/ui/PageHeader'
 import { PhotoAttachment, type PhotoValue } from '../components/PhotoAttachment'
 import { QrScannerDialog } from '../components/QrScannerDialog'
@@ -21,13 +23,8 @@ interface Rejection {
   reason: string
 }
 
-const nextFlagId = (flags: SeedAuditFlag[]) => {
-  const highest = flags.reduce((max, flag) => {
-    const value = Number(flag.id.replace(/\D/g, ''))
-    return Number.isFinite(value) ? Math.max(max, value) : max
-  }, 0)
-  return `f${highest + 1}`
-}
+/** Accounts that may confirm a replacement (SECOND_APPROVER, API-CONTRACT section 1). */
+const secondApprovers = seed.users.filter((entry) => entry.role === 'SECOND_APPROVER')
 
 export function VerifiedReplacement() {
   usePageTitle('Central · Verified Replacement')
@@ -47,7 +44,13 @@ export function VerifiedReplacement() {
   const [newId, setNewId] = useState(replacement?.newAssetId ?? '')
   const [oldPhoto, setOldPhoto] = useState<PhotoValue | null>(null)
   const [newPhoto, setNewPhoto] = useState<PhotoValue | null>(null)
-  const [approver, setApprover] = useState(replacement?.verifier ?? '')
+  // The chosen second approver's user ID; their name is stored on the replacement.
+  const [approverId, setApproverId] = useState(
+    secondApprovers.find((entry) => entry.name === replacement?.verifier)?.id ?? '',
+  )
+  const [approverPassword, setApproverPassword] = useState('')
+  const [approverError, setApproverError] = useState('')
+  const [confirming, setConfirming] = useState(false)
   const [phase, setPhase] = useState<'edit' | 'pending' | 'done'>(
     replacement?.status === 'COMPLETED'
       ? 'done'
@@ -58,16 +61,25 @@ export function VerifiedReplacement() {
   const [rejections, setRejections] = useState<Rejection[]>([])
   const [scanTarget, setScanTarget] = useState<'old' | 'new' | null>(null)
 
+  const approverChoices = secondApprovers.filter((entry) => entry.id !== user?.id)
+  const approverUser = secondApprovers.find((entry) => entry.id === approverId)
+  const approver = approverUser?.name ?? ''
+  // Only the Property Custodian prepares and submits a replacement; the second approver confirms.
+  const isCustodian = user?.role === 'CENTRAL_CUSTODIAN'
+
   const oldUnit = data.units.find((unit) => unit.assetId === oldAssetId)
   if (!oldUnit) return null
 
   const normalizedNewId = newId.trim().toUpperCase()
   const newUnit = data.units.find((unit) => unit.assetId === normalizedNewId)
+  // Same item as the old unit, IN_STOCK, never issued, delivered after the request (contract rule).
   const candidates = data.units.filter(
     (unit) =>
-      unit.itemId === 'KB_USB' &&
+      unit.itemId === oldUnit.itemId &&
+      unit.assetId !== oldAssetId &&
       unit.inventoryStatus === 'IN_STOCK' &&
-      !unit.issuedEver,
+      !unit.issuedEver &&
+      unit.deliveryDate > requestDate,
   )
 
   const ruleOld =
@@ -111,16 +123,22 @@ export function VerifiedReplacement() {
   }
 
   function rejectAttempt() {
-    const reason = !newUnit
-      ? 'Not a valid replacement candidate'
-      : newUnit.inventoryStatus !== 'IN_STOCK'
-        ? 'Previously issued unit'
-        : !ruleDate
-          ? 'Delivery record predates the request'
-          : 'Same asset ID as the old unit'
+    // Name the first rule that failed, in the contract's order.
+    const reason =
+      normalizedNewId === oldAssetId
+        ? 'Same asset ID as the old unit'
+        : !newUnit
+          ? 'Not a valid replacement candidate (not in the ledger)'
+          : newUnit.inventoryStatus !== 'IN_STOCK' || newUnit.issuedEver
+            ? 'Previously issued unit'
+            : !ruleDate
+              ? 'Delivery record predates the request'
+              : 'Not a valid replacement candidate'
 
     const flag: SeedAuditFlag = {
-      id: nextFlagId(data.auditFlags),
+      // No replacement endpoint yet: the flag lives in this browser (see SeedAuditFlag.localOnly).
+      id: `local-${crypto.randomUUID().slice(0, 8)}`,
+      localOnly: true,
       type: 'REJECTED_REPLACEMENT',
       severity: 'HIGH',
       title: `Replacement rejected: ${normalizedNewId || 'unknown unit'}`,
@@ -183,6 +201,39 @@ export function VerifiedReplacement() {
       'Submitted for confirmation',
       `${approver} must confirm before the replacement completes.`,
     )
+  }
+
+  /** Two-person rule: the second approver signs in at this screen to confirm. */
+  async function confirmWithApproverPassword() {
+    if (!approverUser) return
+    if (!approverPassword) {
+      setApproverError(`${approver} must enter their password to confirm.`)
+      return
+    }
+    setConfirming(true)
+    try {
+      const verified = await verifyCredentials(approverUser.email, approverPassword, 'CENTRAL')
+      if (verified.id === user?.id) {
+        setApproverError('The second approver must be a different person from the one who submitted.')
+        return
+      }
+      if (verified.role !== 'SECOND_APPROVER') {
+        setApproverError('Only inventory staff with the second-approver role can confirm a replacement.')
+        return
+      }
+      if (verified.id !== approverUser.id) {
+        setApproverError(`These are not ${approver}’s credentials.`)
+        return
+      }
+    } catch (error) {
+      setApproverError(errorMessage(error))
+      return
+    } finally {
+      setConfirming(false)
+      setApproverPassword('')
+    }
+    setApproverError('')
+    confirmAsApprover()
   }
 
   function confirmAsApprover() {
@@ -522,13 +573,20 @@ export function VerifiedReplacement() {
             </label>
             <Select
               id="replacement-approver"
-              value={approver}
-              onChange={(event) => setApprover(event.target.value)}
+              value={approverId}
+              onChange={(event) => setApproverId(event.target.value)}
+              disabled={phase !== 'edit'}
             >
               <option value="">Select inventory staff…</option>
-              <option value="Inventory staff A">Inventory staff A</option>
-              <option value="Inventory staff B">Inventory staff B</option>
+              {approverChoices.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.name} · {entry.email}
+                </option>
+              ))}
             </Select>
+            <span className="text-xs leading-relaxed text-muted">
+              Must be a different person. They confirm by entering their own password.
+            </span>
           </div>
 
           {missing.length > 0 && !failed ? (
@@ -556,10 +614,30 @@ export function VerifiedReplacement() {
                 Waiting for {approver} to confirm
               </strong>
               <span className="text-[13px] text-ink">
-                Shown here so you can try the approver’s step in this prototype.
+                {approver} checks both units and photos, then enters their own password here.
               </span>
-              <Button className="self-start" onClick={confirmAsApprover}>
-                Confirm as {approver}
+              <Field
+                label={`${approver}’s password`}
+                htmlFor="replacement-approver-password"
+                error={approverError || undefined}
+              >
+                <Input
+                  id="replacement-approver-password"
+                  type="password"
+                  autoComplete="off"
+                  value={approverPassword}
+                  onChange={(event) => {
+                    setApproverPassword(event.target.value)
+                    setApproverError('')
+                  }}
+                />
+              </Field>
+              <Button
+                className="self-start"
+                onClick={() => void confirmWithApproverPassword()}
+                disabled={confirming}
+              >
+                {confirming ? 'Checking…' : `Confirm as ${approver}`}
               </Button>
             </div>
           ) : null}
@@ -575,7 +653,14 @@ export function VerifiedReplacement() {
             </div>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          {!isCustodian ? (
+            <div className="rounded-control border border-line bg-paper p-4 text-[13px] leading-relaxed text-ink">
+              The Property Custodian prepares and submits each replacement. As second approver,
+              you confirm it at their screen by entering your own password.
+            </div>
+          ) : null}
+
+          <div className={cn('flex flex-wrap items-center justify-end gap-2', !isCustodian && 'hidden')}>
             {failed ? (
               <Button variant="danger" onClick={rejectAttempt}>
                 Log rejected attempt

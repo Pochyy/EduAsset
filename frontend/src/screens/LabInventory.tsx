@@ -7,9 +7,9 @@ import { useToast } from '../context/ToastContext'
 import {
   activeUnitForSlot,
   healthStatus,
-  inventoryConsumableIds,
-  inventoryMachineIds,
-  inventoryPeripheralIds,
+  consumableUnits,
+  machineUnits,
+  peripheralUnits,
   inventoryStatus,
   itemNameOf,
   shortLocation,
@@ -17,6 +17,7 @@ import {
   slotsForMachine,
 } from '../lib/lab'
 import { usePageTitle } from '../lib/usePageTitle'
+import { errorMessage, post } from '../lib/api'
 import type { SeedUnit } from '../types'
 import type { BadgeTone } from '../components/ui/Badge'
 import { Badge } from '../components/ui/Badge'
@@ -53,7 +54,7 @@ const columnFourLabel: Record<InventoryTab, string> = {
 
 export function LabInventory() {
   usePageTitle('Lab · Inventory')
-  const { data, dispatch } = useAppData()
+  const { data, dispatch, reload } = useAppData()
   const { user } = useAuth()
   const { showToast } = useToast()
   const [tab, setTab] = useState<InventoryTab>('machines')
@@ -62,10 +63,7 @@ export function LabInventory() {
   const [issueQty, setIssueQty] = useState('1')
   const [issueTried, setIssueTried] = useState(false)
 
-  const machineRows: InventoryRow[] = inventoryMachineIds
-    .map((id) => data.units.find((unit) => unit.assetId === id))
-    .filter((unit): unit is SeedUnit => Boolean(unit))
-    .map((unit) => {
+  const machineRows: InventoryRow[] = machineUnits(data.units).map((unit) => {
       const status = healthStatus(unit.healthState)
       const slots = slotsForMachine(unit.assetId, data.machineSlots)
       const extraLines = slots.map((slot) => {
@@ -83,10 +81,7 @@ export function LabInventory() {
       }
     })
 
-  const consumableRows: InventoryRow[] = inventoryConsumableIds
-    .map((id) => data.units.find((unit) => unit.assetId === id))
-    .filter((unit): unit is SeedUnit => Boolean(unit))
-    .map((unit) => {
+  const consumableRows: InventoryRow[] = consumableUnits(data.units).map((unit) => {
       const status = inventoryStatus(unit.inventoryStatus)
       const slot = slotNameFor(data.machineSlots, unit.slotId ?? null)
       return {
@@ -119,10 +114,7 @@ export function LabInventory() {
     }
   })
 
-  const peripheralRows: InventoryRow[] = inventoryPeripheralIds
-    .map((id) => data.units.find((unit) => unit.assetId === id))
-    .filter((unit): unit is SeedUnit => Boolean(unit))
-    .map((unit) => {
+  const peripheralRows: InventoryRow[] = peripheralUnits(data.units).map((unit) => {
       const status = healthStatus(unit.healthState)
       return {
         id: unit.assetId,
@@ -201,7 +193,7 @@ export function LabInventory() {
     setIssueTried(false)
   }
 
-  function reissuePartial(unit: SeedUnit) {
+  async function reissuePartial(unit: SeedUnit) {
     if (!unit.linkedMachineId) {
       showToast(
         'error',
@@ -221,25 +213,13 @@ export function LabInventory() {
       )
       return
     }
-    dispatch({
-      type: 'unit/patch',
-      id: unit.assetId,
-      patch: { inventoryStatus: 'IN_USE', slotId: emptySlot.id, issuedEver: true },
-    })
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Lab user',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: 'PARTIAL_REISSUED',
-        entityType: 'UNIT',
-        entityId: unit.assetId,
-        detail: `${unit.assetId} returned as RETURNED_PARTIAL and re-issued into ${unit.linkedMachineId}/${emptySlot.slotName}; it does not count as a new unit.`,
-      },
-    })
+    try {
+      await post(`/units/${encodeURIComponent(unit.assetId)}/reissue`, { slotId: emptySlot.id })
+    } catch (error) {
+      showToast('error', 'Re-issue failed', errorMessage(error))
+      return
+    }
+    await reload()
     showToast(
       'success',
       `${unit.assetId} re-issued`,

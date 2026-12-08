@@ -2,12 +2,18 @@ import { useState, type FormEvent } from 'react'
 import { ArrowRight, Check, QrCode } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
-import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { assetSummary } from '../lib/lab'
 import { usePageTitle } from '../lib/usePageTitle'
-import { cn, nextNumericId } from '../lib/utils'
-import type { SeedWorkOrder } from '../types'
+import { cn } from '../lib/utils'
+import { errorMessage, post } from '../lib/api'
+
+interface IncidentDto {
+  incidentId: string
+  workOrderId: string | null
+  workOrderCreated: boolean
+  healthState: string
+}
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Dialog } from '../components/ui/Dialog'
@@ -29,9 +35,9 @@ const typeLabel = (type: IncidentType) =>
 
 export function LabReportIncident() {
   usePageTitle('Lab · Report Incident')
-  const { data, dispatch } = useAppData()
-  const { user } = useAuth()
+  const { data, reload } = useAppData()
   const { showToast } = useToast()
+  const [sending, setSending] = useState(false)
 
   const [asset, setAsset] = useState('')
   const [type, setType] = useState<IncidentType | ''>('')
@@ -42,6 +48,9 @@ export function LabReportIncident() {
   const [confirm, setConfirm] = useState(false)
   const [scannerOpen, setScannerOpen] = useState(false)
 
+  // An asset from the user's own lab, so the example can actually be reported.
+  const exampleAsset =
+    data.units.find((unit) => unit.location.startsWith('WIL'))?.assetId ?? 'WS-0301'
   const normalizedAsset = asset.trim().toUpperCase()
   const knownUnit = data.units.find(
     (unit) =>
@@ -83,56 +92,48 @@ export function LabReportIncident() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setTried(true)
-    if (!valid) return
+    if (!valid) {
+      // Errors show beside their fields, which may be scrolled out of view: bring the first one up.
+      const first = !knownUnit
+        ? 'incident-asset'
+        : !type
+          ? 'incident-type'
+          : description.trim().length < 10
+            ? 'incident-description'
+            : 'incident-photo'
+      const field = document.getElementById(first)
+      field?.closest('fieldset, div')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+      field?.focus({ preventScroll: true })
+      return
+    }
     setConfirm(true)
   }
 
-  function sendReport() {
+  async function sendReport() {
     if (!knownUnit || !type) return
-
-    const workOrderId = nextNumericId(
-      'WO',
-      data.workOrders.map((workOrder) => workOrder.workOrderId),
-    )
-    const words = description.trim().split(/\s+/).slice(0, 5).join(' ')
-    const title = words.charAt(0).toUpperCase() + words.slice(1)
-    const status = recurring || type === 'broken' ? 'TICKET_DISPATCHED' : 'REPORTED'
-
-    const workOrder: SeedWorkOrder = {
-      workOrderId,
-      assetId: knownUnit.assetId,
-      title: title || `${typeLabel(type)} report`,
-      description: description.trim(),
-      reportedAt: new Date().toISOString(),
-      status,
-      quoteAmount: null,
-      berPercent: null,
-      closedAt: null,
-      photoName: photo?.name ?? null,
+    if (!photo?.file) {
+      showToast('error', 'Photo missing', 'Attach the photo again before sending.')
+      return
     }
 
-    dispatch({ type: 'work-order/add', workOrder })
-    if (recurring) {
-      dispatch({
-        type: 'unit/patch',
-        id: knownUnit.assetId,
-        patch: { healthState: 'NEEDS_MAINTENANCE' },
-      })
+    const form = new FormData()
+    form.append('assetId', knownUnit.assetId)
+    form.append('type', type.toUpperCase())
+    form.append('recurring', String(recurring))
+    form.append('description', description.trim())
+    form.append('photo', photo.file)
+
+    let saved: IncidentDto
+    setSending(true)
+    try {
+      saved = await post<IncidentDto>('/incidents', form)
+    } catch (error) {
+      showToast('error', 'Report not sent', errorMessage(error))
+      return
+    } finally {
+      setSending(false)
     }
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Lab user',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: 'INCIDENT_REPORTED',
-        entityType: 'UNIT',
-        entityId: knownUnit.assetId,
-        detail: `${typeLabel(type)}${recurring ? ' (recurring)' : ''} reported; work order ${workOrderId} created. Photo: ${photo?.name ?? 'none'}. ${description.trim()}`,
-      },
-    })
+    await reload()
 
     setConfirm(false)
     setAsset('')
@@ -142,23 +143,17 @@ export function LabReportIncident() {
     setPhoto(null)
     setTried(false)
 
-    if (recurring) {
+    if (saved.workOrderCreated && saved.workOrderId) {
       showToast(
         'success',
         'Report submitted',
-        `${knownUnit.assetId} set to NEEDS_MAINTENANCE; service ticket ${workOrderId} dispatched.`,
-      )
-    } else if (type === 'broken') {
-      showToast(
-        'success',
-        'Report submitted',
-        `Staff will inspect ${knownUnit.assetId}. Follow it in Work Orders.`,
+        `${knownUnit.assetId} set to ${saved.healthState}; service ticket ${saved.workOrderId} dispatched.`,
       )
     } else {
       showToast(
         'success',
         'Report submitted',
-        `Logged in the history of ${knownUnit.assetId}.`,
+        `${saved.incidentId} logged in the history of ${knownUnit.assetId}.`,
       )
     }
   }
@@ -189,7 +184,7 @@ export function LabReportIncident() {
                   id="incident-asset"
                   value={asset}
                   onChange={(event) => setAsset(event.target.value)}
-                  placeholder="e.g. WIL-PRN-02"
+                  placeholder={`e.g. ${exampleAsset}`}
                   aria-invalid={Boolean(assetError)}
                   className={cn('font-mono', assetError && 'border-danger')}
                 />
@@ -212,7 +207,7 @@ export function LabReportIncident() {
               </span>
             ) : null}
 
-            <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+            <fieldset id="incident-type" tabIndex={-1} className="m-0 flex flex-col gap-2 border-0 p-0 outline-none">
               <legend className="text-xs font-medium text-muted">What happened?</legend>
               <div className="flex flex-wrap items-center gap-2">
                 {incidentTypes.map((incident) => {
@@ -320,7 +315,9 @@ export function LabReportIncident() {
             <Button variant="secondary" onClick={() => setConfirm(false)}>
               Edit report
             </Button>
-            <Button onClick={sendReport}>Submit report</Button>
+            <Button onClick={() => void sendReport()} disabled={sending}>
+              {sending ? 'Sending…' : 'Submit report'}
+            </Button>
           </>
         }
       >

@@ -1,11 +1,10 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, Check, ScanLine, Webcam } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
-import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { usePageTitle } from '../lib/usePageTitle'
-import type { SeedAuditFlag } from '../types'
+import { errorMessage, getAllPages, post } from '../lib/api'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -17,12 +16,51 @@ import { QrScannerDialog } from '../components/QrScannerDialog'
 
 type Phase = 'idle' | 'scan' | 'done'
 
+interface SessionDto {
+  sessionId: string
+  roomId: string
+  roomName: string
+  status: 'SCHEDULED' | 'IN_PROGRESS' | 'FINISHED'
+  nextScanAt?: string
+  scanCount: number
+  matched?: number
+  missing?: number
+  unexpected?: number
+  finishedAt?: string
+}
+
+/** POST /reconciliation-sessions/{id}/finish: the asset IDs in each group. */
+interface FinishResult {
+  sessionId: string
+  roomId: string
+  expectedCount: number
+  matched: string[]
+  missing: string[]
+  unexpected: string[]
+  flagsCreated: number
+}
+
+/** Match rate = matched ÷ counted × 100, where counted is every unit scanned in the room. */
+const matchRate = (matched: number, counted: number) =>
+  counted ? `${((matched / counted) * 100).toFixed(1)}%` : '—'
+
+const shortDateTime = (iso?: string) =>
+  iso
+    ? new Date(iso).toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZone: 'Asia/Manila',
+      })
+    : '—'
+
 const roomOf = (location: string) => location.match(/^WIL Lab \d/)?.[0] ?? location
 
 export function Reconciliation() {
   usePageTitle('Central · Reconciliation')
-  const { data, dispatch } = useAppData()
-  const { user } = useAuth()
+  const { data, reload } = useAppData()
   const { showToast } = useToast()
 
   const rooms = Array.from(
@@ -54,20 +92,94 @@ export function Reconciliation() {
   const progress = expectedUnits.length
     ? (matched.length / expectedUnits.length) * 100
     : 0
-  const discrepancies = missing.length + unexpected.length
-  const nextScan =
-    frequency === 'weekly'
-      ? `${room} · Wed Nov 26, 2026 · repeats weekly`
-      : `${room} · Sat Dec 19, 2026 · repeats monthly`
+  const [sessionId, setSessionId] = useState<string | null>(null)
+  // The server's comparison: lists of asset IDs, the source of truth for the result.
+  const [result, setResult] = useState<FinishResult | null>(null)
+  const [schedule, setSchedule] = useState<SessionDto | null>(null)
+  const shown = result ?? {
+    matched: matched.map((unit) => unit.assetId),
+    missing: missing.map((unit) => unit.assetId),
+    unexpected,
+  }
+  const [busy, setBusy] = useState(false)
+  const [sessions, setSessions] = useState<SessionDto[] | null>(null)
+  const [sessionsError, setSessionsError] = useState('')
 
-  function startSession() {
+  const loadSessions = useCallback(async () => {
+    try {
+      setSessions(await getAllPages<SessionDto>('/reconciliation-sessions'))
+      setSessionsError('')
+    } catch (error) {
+      setSessionsError(errorMessage(error))
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadSessions()
+  }, [loadSessions])
+
+  // Latest finished session per room (sessions arrive newest first).
+  const finished = (sessions ?? []).filter((session) => session.status === 'FINISHED')
+  const latestByRoom = Array.from(
+    finished
+      .reduce((byRoom, session) => {
+        if (!byRoom.has(session.roomId)) byRoom.set(session.roomId, session)
+        return byRoom
+      }, new Map<string, SessionDto>())
+      .values(),
+  ).sort((a, b) => a.roomName.localeCompare(b.roomName))
+  const countedOf = (session: SessionDto) => (session.matched ?? 0) + (session.unexpected ?? 0)
+  const overallMatched = latestByRoom.reduce((sum, session) => sum + (session.matched ?? 0), 0)
+  const overallCounted = latestByRoom.reduce((sum, session) => sum + countedOf(session), 0)
+
+  // "WIL Lab 3" → "WIL-LAB-3", the room ID the backend uses.
+  const roomId = room.replace(/^WIL Lab (\d+)$/, 'WIL-LAB-$1')
+
+  /** Saves a recurring scan for the room; the server returns when the next one is due. */
+  async function saveSchedule() {
+    setBusy(true)
+    try {
+      const session = await post<SessionDto>('/reconciliation-sessions', {
+        roomId,
+        frequency: frequency === 'monthly' ? 'MONTHLY' : 'WEEKLY',
+      })
+      setSchedule(session)
+      showToast(
+        'success',
+        'Schedule saved',
+        `${session.sessionId}: next scan of ${session.roomName ?? room} on ${shortDateTime(session.nextScanAt)}, repeating ${frequency}.`,
+      )
+      void loadSessions()
+    } catch (error) {
+      showToast('error', 'Schedule not saved', errorMessage(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Starts a one-off walk of the room now. */
+  async function startSession() {
+    setBusy(true)
+    try {
+      const session = await post<{ sessionId: string }>('/reconciliation-sessions', {
+        roomId,
+        frequency: 'ONCE',
+      })
+      setSessionId(session.sessionId)
+      setResult(null)
+    } catch (error) {
+      showToast('error', 'Session not started', errorMessage(error))
+      return
+    } finally {
+      setBusy(false)
+    }
     setPhase('scan')
     setScans([])
     setInput('')
     setInputError('')
   }
 
-  function addScan(value = input) {
+  async function addScan(value = input) {
     const id = value.trim().toUpperCase()
     if (!/^[A-Z0-9]+(-[A-Z0-9]+)+$/.test(id)) {
       setInputError('Enter an asset ID such as KB-0031.')
@@ -77,74 +189,48 @@ export function Reconciliation() {
       setInputError(`${id} was already scanned in this session.`)
       return
     }
+    if (!sessionId) return
+    try {
+      await post(`/reconciliation-sessions/${encodeURIComponent(sessionId)}/scans`, {
+        assetId: id,
+      })
+    } catch (error) {
+      setInputError(errorMessage(error))
+      return
+    }
     setScans((current) => [...current, id])
     setInput('')
     setInputError('')
   }
 
-  function finishSession() {
-    const flagId = (() => {
-      const highest = data.auditFlags.reduce((max, flag) => {
-        const value = Number(flag.id.replace(/\D/g, ''))
-        return Number.isFinite(value) ? Math.max(max, value) : max
-      }, 0)
-      return `f${highest + 1}`
-    })()
-
+  async function finishSession() {
+    if (!sessionId) return
+    let finished: FinishResult
+    setBusy(true)
+    try {
+      finished = await post<FinishResult>(
+        `/reconciliation-sessions/${encodeURIComponent(sessionId)}/finish`,
+      )
+    } catch (error) {
+      showToast('error', 'Session not finished', errorMessage(error))
+      return
+    } finally {
+      setBusy(false)
+    }
+    setResult(finished)
     setPhase('done')
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Property Custodian',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: 'RECONCILIATION_COMPLETED',
-        entityType: 'ROOM',
-        entityId: room,
-        detail: `${room} scan finished: ${matched.length} of ${expectedUnits.length} expected units found, ${missing.length} missing, ${unexpected.length} unexpected.`,
-      },
-    })
+    await Promise.all([reload(), loadSessions()])
 
-    if (discrepancies === 0) {
+    const missingCount = finished.missing.length
+    const unexpectedCount = finished.unexpected.length
+    if (missingCount + unexpectedCount === 0) {
       showToast('success', 'Room reconciled', 'All expected units were found.')
       return
     }
-
-    const summary = [
-      missing.length ? `${missing.length} missing` : '',
-      unexpected.length ? `${unexpected.length} unexpected` : '',
-    ]
-      .filter(Boolean)
-      .join(' · ')
-
-    const flag: SeedAuditFlag = {
-      id: flagId,
-      type: 'RECONCILIATION',
-      severity: 'MEDIUM',
-      title: `Reconciliation: ${summary} from ${room}`,
-      entityId: room,
-      meta: `${matched.length} of ${expectedUnits.length} scanned · ${room}`,
-      detail: [
-        missing.length
-          ? `Missing: ${missing.map((unit) => unit.assetId).join(', ')}.`
-          : '',
-        unexpected.length ? `Unexpected: ${unexpected.join(', ')}.` : '',
-      ]
-        .filter(Boolean)
-        .join(' '),
-      reviewed: false,
-      reviewNote: null,
-      reviewedBy: null,
-      reviewedAt: null,
-    }
-
-    dispatch({ type: 'audit/add', flag })
     showToast(
       'error',
       'Discrepancies found',
-      `${missing.length} missing and ${unexpected.length} unexpected unit(s) sent to the Audit Queue.`,
+      `${missingCount} missing and ${unexpectedCount} unexpected unit(s). ${finished.flagsCreated} new flag(s) sent to the Audit Queue.`,
     )
   }
 
@@ -186,7 +272,7 @@ export function Reconciliation() {
                 })}
               </Select>
             </div>
-            <Button onClick={startSession}>
+            <Button onClick={() => void startSession()} disabled={busy}>
               <ScanLine className="h-[18px] w-[18px]" aria-hidden="true" />
               Start scan session
             </Button>
@@ -204,25 +290,16 @@ export function Reconciliation() {
                   value={frequency}
                   onChange={(event) => setFrequency(event.target.value)}
                 >
-                  <option value="weekly">Weekly · next Nov 26, 2026</option>
-                  <option value="monthly">Monthly · next Dec 19, 2026</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
                 </Select>
               </div>
               <span className="min-w-[220px] flex-1 text-[13px] text-neutral-text">
-                Next scan: {nextScan}
+                {schedule
+                  ? `Next scan: ${schedule.roomName ?? room} · ${shortDateTime(schedule.nextScanAt)} · repeats ${frequency}`
+                  : 'Save a schedule to get the next scan date.'}
               </span>
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  showToast(
-                    'success',
-                    'Schedule saved',
-                    `Next scan: ${room} on ${
-                      frequency === 'weekly' ? 'Nov 26, 2026' : 'Dec 19, 2026'
-                    }, repeating ${frequency}.`,
-                  )
-                }
-              >
+              <Button variant="secondary" onClick={() => void saveSchedule()} disabled={busy}>
                 Save schedule
               </Button>
             </div>
@@ -319,10 +396,7 @@ export function Reconciliation() {
                   variant="secondary"
                   size="sm"
                   className="font-mono"
-                  onClick={() => {
-                    setScans((current) => [...current, id])
-                    setInputError('')
-                  }}
+                  onClick={() => void addScan(id)}
                 >
                   {id}
                 </Button>
@@ -377,7 +451,9 @@ export function Reconciliation() {
             >
               Cancel session
             </Button>
-            <Button onClick={finishSession}>Finish &amp; compare</Button>
+            <Button onClick={() => void finishSession()} disabled={busy}>
+              Finish &amp; compare
+            </Button>
           </div>
         </Card>
       ) : null}
@@ -391,19 +467,23 @@ export function Reconciliation() {
           <MetricStrip
             ariaLabel="Reconciliation result"
             items={[
-              { label: 'Matched', value: matched.length },
-              { label: 'Missing', value: missing.length },
-              { label: 'Unexpected', value: unexpected.length },
+              { label: 'Matched', value: shown.matched.length },
+              { label: 'Missing', value: shown.missing.length },
+              { label: 'Unexpected', value: shown.unexpected.length },
             ]}
           />
 
-          {discrepancies > 0 ? (
+          {shown.missing.length + shown.unexpected.length > 0 ? (
             <div className="flex items-start gap-3 rounded-control border border-danger-line bg-danger-bg p-4">
               <AlertTriangle className="mt-0.5 h-[18px] w-[18px] shrink-0 text-danger" aria-hidden="true" />
               <span className="text-[13px] leading-relaxed text-ink">
-                {missing.length ? `Missing: ${missing.map((unit) => unit.assetId).join(', ')}. ` : ''}
-                {unexpected.length ? `Unexpected: ${unexpected.join(', ')}. ` : ''}
-                Each discrepancy was added to the Audit Queue for review.{' '}
+                {shown.missing.length ? `Missing: ${shown.missing.join(', ')}. ` : ''}
+                {shown.unexpected.length ? `Unexpected: ${shown.unexpected.join(', ')}. ` : ''}
+                Each discrepancy is in the Audit Queue for review
+                {result
+                  ? ` (${result.flagsCreated} new flag${result.flagsCreated === 1 ? '' : 's'}; a unit that already has an open flag is not flagged twice)`
+                  : ''}
+                .{' '}
                 <Link
                   to="/central/audit"
                   className="font-semibold text-rust-deep underline underline-offset-4"
@@ -435,6 +515,83 @@ export function Reconciliation() {
           </div>
         </Card>
       ) : null}
+
+      <Card className="flex flex-col gap-3 p-5">
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-base font-bold tracking-[-0.01em] text-ink">Match rate by room</h2>
+          <p className="text-[13px] leading-relaxed text-muted">
+            From each room’s latest finished session. Match rate = matched ÷ counted × 100, where
+            counted is every unit scanned in the room.
+          </p>
+        </div>
+        {sessionsError ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-[13px] text-danger">
+            Could not load past sessions: {sessionsError}
+            <Button variant="secondary" size="sm" onClick={() => void loadSessions()}>
+              Retry
+            </Button>
+          </div>
+        ) : sessions === null ? (
+          <p role="status" className="text-[13px] text-muted">
+            Loading past sessions…
+          </p>
+        ) : latestByRoom.length === 0 ? (
+          <p className="text-[13px] text-muted">
+            No finished sessions yet. Finish a scan session to see its match rate here.
+          </p>
+        ) : (
+          <TableWrap>
+            <Table className="min-w-[720px]">
+              <THead>
+                <tr>
+                  <TH>Room</TH>
+                  <TH>Session</TH>
+                  <TH>Finished</TH>
+                  <TH numeric>Counted</TH>
+                  <TH numeric>Matched</TH>
+                  <TH numeric>Missing</TH>
+                  <TH numeric>Unexpected</TH>
+                  <TH numeric>Match rate</TH>
+                </tr>
+              </THead>
+              <TBody>
+                {latestByRoom.map((session) => (
+                  <TR key={session.sessionId}>
+                    <TD className="whitespace-nowrap font-semibold">{session.roomName}</TD>
+                    <TD className="font-mono text-xs font-bold">{session.sessionId}</TD>
+                    <TD className="whitespace-nowrap">{shortDateTime(session.finishedAt)}</TD>
+                    <TD numeric>{countedOf(session)}</TD>
+                    <TD numeric>{session.matched ?? 0}</TD>
+                    <TD numeric>{session.missing ?? 0}</TD>
+                    <TD numeric>{session.unexpected ?? 0}</TD>
+                    <TD numeric className="font-semibold">
+                      {matchRate(session.matched ?? 0, countedOf(session))}
+                    </TD>
+                  </TR>
+                ))}
+                <TR>
+                  <TD className="font-bold">All rooms</TD>
+                  <TD className="text-muted">
+                    {finished.length} finished session{finished.length === 1 ? '' : 's'}
+                  </TD>
+                  <TD />
+                  <TD numeric className="font-bold">{overallCounted}</TD>
+                  <TD numeric className="font-bold">{overallMatched}</TD>
+                  <TD numeric className="font-bold">
+                    {latestByRoom.reduce((sum, session) => sum + (session.missing ?? 0), 0)}
+                  </TD>
+                  <TD numeric className="font-bold">
+                    {latestByRoom.reduce((sum, session) => sum + (session.unexpected ?? 0), 0)}
+                  </TD>
+                  <TD numeric className="font-bold">
+                    {matchRate(overallMatched, overallCounted)}
+                  </TD>
+                </TR>
+              </TBody>
+            </Table>
+          </TableWrap>
+        )}
+      </Card>
 
       <QrScannerDialog
         open={scannerOpen}

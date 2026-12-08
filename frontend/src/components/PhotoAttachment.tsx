@@ -1,9 +1,15 @@
-import { useEffect, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import { Check, Upload, X } from 'lucide-react'
+
+/** The photo types the server stores (SupabaseStorageService), and its 10 MB upload limit. */
+const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const MAX_BYTES = 10 * 1024 * 1024
 
 export interface PhotoValue {
   name: string
   previewUrl: string | null
+  /** The picked file, uploaded with the form. */
+  file?: File
 }
 
 interface PhotoAttachmentProps {
@@ -23,6 +29,8 @@ export function PhotoAttachment({
   required = false,
   error,
 }: PhotoAttachmentProps) {
+  const [rejected, setRejected] = useState<string | null>(null)
+
   useEffect(() => {
     return () => {
       if (value?.previewUrl) URL.revokeObjectURL(value.previewUrl)
@@ -31,9 +39,18 @@ export function PhotoAttachment({
 
   function choose(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
-    if (!file || !file.type.startsWith('image/')) return
-    onChange({ name: file.name, previewUrl: URL.createObjectURL(file) })
     event.target.value = ''
+    if (!file) return
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      setRejected(`${file.name} can’t be used. Choose a JPEG, PNG or WebP photo.`)
+      return
+    }
+    if (file.size > MAX_BYTES) {
+      setRejected(`${file.name} is larger than 10 MB. Choose a smaller photo.`)
+      return
+    }
+    setRejected(null)
+    onChange({ name: file.name, previewUrl: URL.createObjectURL(file), file })
   }
 
   return (
@@ -50,7 +67,7 @@ export function PhotoAttachment({
           <input
             id={id}
             type="file"
-            accept="image/*"
+            accept={ACCEPTED_TYPES.join(',')}
             onChange={choose}
             className="sr-only"
           />
@@ -81,9 +98,9 @@ export function PhotoAttachment({
       {value ? (
         <span className="break-all text-xs text-muted">{value.name}</span>
       ) : null}
-      {error ? (
+      {rejected ?? error ? (
         <span role="alert" className="text-xs font-medium text-danger">
-          {error}
+          {rejected ?? error}
         </span>
       ) : null}
     </div>

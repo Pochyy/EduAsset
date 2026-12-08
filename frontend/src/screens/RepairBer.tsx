@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, FileText, Lock, RotateCcw, Wrench } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
 import { useAuth } from '../context/AuthContext'
@@ -11,11 +11,9 @@ import { Badge, type BadgeTone } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Dialog } from '../components/ui/Dialog'
-import { Field, Input, Textarea } from '../components/ui/Field'
+import { Field, Input, Select, Textarea } from '../components/ui/Field'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Table, TableWrap, TBody, TD, TH, THead, TR } from '../components/ui/Table'
-
-const assetIds = ['WIL-3DP-002', 'WIL-PRN-02', 'WIL-PRN-01']
 
 const percent = (value: number) => `${(Math.round(value * 100) / 100).toFixed(2)}%`
 
@@ -37,8 +35,8 @@ export function RepairBer() {
 
   const policy = data.policy
   const threshold = policy.berThresholdPct
-  const [selectedId, setSelectedId] = useState('WIL-3DP-002')
-  const [quote, setQuote] = useState('5000')
+  const [selectedId, setSelectedId] = useState('')
+  const [quote, setQuote] = useState('')
   const [repairable, setRepairable] = useState(true)
   const [tried, setTried] = useState(false)
   const [showForm, setShowForm] = useState(false)
@@ -47,12 +45,45 @@ export function RepairBer() {
   const [overrideReason, setOverrideReason] = useState('')
   const [overrideTried, setOverrideTried] = useState(false)
 
-  const assetUnits = assetIds
-    .map((id) => data.units.find((unit) => unit.assetId === id))
-    .filter((unit): unit is NonNullable<typeof unit> => Boolean(unit))
+  // Every durable unit can be opened; the list shows the ones that need attention.
+  const durableUnits = data.units
+    .filter((unit) => unit.category === 'DURABLE')
+    .sort((a, b) => a.assetId.localeCompare(b.assetId))
+  const needsAttention = durableUnits.filter(
+    (unit) =>
+      unit.healthState !== 'OPERATIONAL' ||
+      data.repairs.some((repair) => repair.assetId === unit.assetId) ||
+      data.condemnations.some((entry) => entry.assetId === unit.assetId) ||
+      data.workOrders.some((order) => order.assetId === unit.assetId),
+  )
+  // Waiting on a Custodian decision first, then units in maintenance or repair, condemned last.
+  const urgency = (unit: (typeof durableUnits)[number]) =>
+    data.condemnations.some((entry) => entry.assetId === unit.assetId && entry.status === 'RECOMMENDED')
+      ? 0
+      : unit.healthState === 'NEEDS_MAINTENANCE' || unit.healthState === 'UNDER_REPAIR'
+        ? 1
+        : unit.healthState === 'CONDEMNED_BER'
+          ? 3
+          : 2
+  needsAttention.sort((a, b) => urgency(a) - urgency(b))
+  const picked = durableUnits.find((unit) => unit.assetId === selectedId)
+  const assetUnits =
+    picked && !needsAttention.includes(picked) ? [picked, ...needsAttention] : needsAttention
 
-  const selected = assetUnits.find((unit) => unit.assetId === selectedId) ?? assetUnits[0]
-  if (!selected) return null
+  const selected = picked ?? assetUnits[0] ?? durableUnits[0]
+
+  // Keep the default asset selected once chosen, so a decision does not jump to another asset.
+  useEffect(() => {
+    if (!selectedId && selected) setSelectedId(selected.assetId)
+  }, [selectedId, selected])
+
+  if (!selected) {
+    return (
+      <Card className="p-5 text-[13px] text-muted">
+        No durable assets are registered yet. Receive items first, then log repairs here.
+      </Card>
+    )
+  }
 
   const item = data.items.find((entry) => entry.itemId === selected.itemId)
   const replacementValue = item?.replacementValue ?? 0
@@ -350,6 +381,20 @@ export function RepairBer() {
           <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
             Durable assets
           </h2>
+          <Field label="Open any durable asset" htmlFor="repair-asset">
+            <Select
+              id="repair-asset"
+              value={selected.assetId}
+              onChange={(event) => selectAsset(event.target.value)}
+            >
+              {durableUnits.map((unit) => (
+                <option key={unit.assetId} value={unit.assetId}>
+                  {unit.assetId} · {unit.itemName}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <span className="text-xs font-medium text-muted">Needs attention</span>
           <div className="flex flex-col gap-2.5">
             {assetCards.map(({ unit, unitCumulative, unitPercent, unitValue, health }) => {
               const active = selected.assetId === unit.assetId
@@ -768,20 +813,9 @@ export function RepairBer() {
             <Button variant="secondary" onClick={() => setShowForm(false)}>
               Close
             </Button>
-            <Button variant="secondary" onClick={() => window.print()}>
-              Print form
-            </Button>
-            <Button
-              onClick={() => {
-                setShowForm(false)
-                showToast(
-                  'info',
-                  'Download prepared',
-                  'Prototype: PDF generation connects to the backend in the build.',
-                )
-              }}
-            >
-              Download form
+            <Button onClick={() => window.print()}>
+              <FileText className="h-4 w-4" aria-hidden="true" />
+              Print or save as PDF
             </Button>
           </>
         }
