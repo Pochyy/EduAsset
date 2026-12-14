@@ -153,11 +153,19 @@ describe('TC-11 status state machine and delivery-linked entry', () => {
     expect(within(panel).getByRole('alert')).toHaveTextContent(/condemned|retired/i)
   })
 
-  it('IN_STOCK → RETIRED is refused (backend rule: a unit is put in use before it is retired)', async () => {
+  it('IN_STOCK → RETIRED is allowed (SRS v1.0 FR-3.08: condemned or defective before issue)', async () => {
     const unit = await unitIn('IN_STOCK')
     const { user } = await renderApp('/central/ledger')
     const panel = await tryStatus(user, unit.assetId, 'RETIRED')
-    expect(within(panel).getByRole('alert')).toHaveTextContent('cannot go from IN_STOCK to RETIRED')
+    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(panel).getByText('Status changed IN_STOCK → RETIRED')).toBeInTheDocument()
+  })
+
+  it('IN_STOCK → RETURNED_EMPTY is refused (a unit must be issued first)', async () => {
+    const unit = await unitIn('IN_STOCK')
+    const { user } = await renderApp('/central/ledger')
+    const panel = await tryStatus(user, unit.assetId, 'RETURNED_EMPTY')
+    expect(within(panel).getByRole('alert')).toHaveTextContent('cannot go from IN_STOCK to RETURNED_EMPTY')
   })
 
   it('an allowed change (IN_STOCK → IN_USE) is accepted and written to the history', async () => {

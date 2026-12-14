@@ -118,8 +118,8 @@ export function ReorderAlerts() {
   const leadNumber = Number(leadDraft)
   const bufferNumber = Number(bufferDraft)
   const leadError =
-    tried && !(Number.isInteger(leadNumber) && leadNumber >= 14 && leadNumber <= 21)
-      ? 'Enter a whole number from 14 to 21.'
+    tried && !(Number.isInteger(leadNumber) && leadNumber >= 1 && leadNumber <= 365)
+      ? 'Enter a whole number of days from 1 to 365.'
       : undefined
   const bufferError =
     tried && !(Number.isInteger(bufferNumber) && bufferNumber >= 0 && bufferNumber <= 30)
@@ -441,14 +441,14 @@ export function ReorderAlerts() {
               label="Procurement lead time (days)"
               htmlFor="forecast-lead"
               error={leadError}
-              hint="Standard CIT purchasing approval is 14–21 calendar days."
+              hint="Default: 14–21 calendar days (standard CIT purchasing approval). Use the measured median once you have one."
             >
               <Input
                 id="forecast-lead"
                 type="number"
                 inputMode="numeric"
-                min={14}
-                max={21}
+                min={1}
+                max={365}
                 step={1}
                 value={leadDraft}
                 onChange={(event) => setLeadDraft(event.target.value)}

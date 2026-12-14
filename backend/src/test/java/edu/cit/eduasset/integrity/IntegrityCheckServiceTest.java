@@ -248,6 +248,26 @@ class IntegrityCheckServiceTest {
             assertThat(openFlagCount("DORMANT", HANDLED_UNIT)).isZero();
         }
 
+        /** SRS v1.0 FR-3.27: a QR scan logged for the unit is recorded use. */
+        @Test
+        @DisplayName("a reconciliation QR scan counts as recorded use")
+        void reconciliationScanCountsAsUse() {
+            dormantDays(60);
+            lastActive(QUIET_UNIT, 100 * DAY);
+            jdbc.update("""
+                    INSERT INTO reconciliation_sessions (session_id, room_id, frequency, status, created_by)
+                    VALUES ('RS-TEST-DORMANT', 'WIL-LAB-3', 'ONCE', 'IN_PROGRESS', 'usr_01')
+                    """);
+            jdbc.update("""
+                    INSERT INTO reconciliation_scans (session_id, asset_id, scanned_by, at)
+                    VALUES ('RS-TEST-DORMANT', ?, 'usr_01', now() - make_interval(days => 2))
+                    """, QUIET_UNIT);
+
+            checks.flagDormantUnits();
+
+            assertThat(openFlagCount("DORMANT", QUIET_UNIT)).isZero();
+        }
+
         @Test
         @DisplayName("a unit with no activity at all falls back to created_at, so a fresh seed is quiet")
         void fallsBackToCreatedAt() {

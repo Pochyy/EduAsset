@@ -8,6 +8,7 @@ import edu.cit.eduasset.common.enums.AuditFlagType;
 import edu.cit.eduasset.common.enums.FlagSeverity;
 import edu.cit.eduasset.common.enums.InventoryStatus;
 import edu.cit.eduasset.common.enums.ReturnCondition;
+import edu.cit.eduasset.common.enums.TurnoverExceptionType;
 import edu.cit.eduasset.common.enums.TurnoverStatus;
 import edu.cit.eduasset.common.error.ApiError;
 import edu.cit.eduasset.common.error.ApiException;
@@ -172,8 +173,10 @@ public class TurnoverService {
         UnitSnapshot machine = machineOf(slot, actor);
 
         requireNoOpenTurnover(slot);
+        String defective = defectiveUnit(body, slot);
         String occupant = units.activeUnitInSlot(slot.getSlotId());
-        if (occupant != null) {
+        // The only unit allowed in the slot is the defective one being taken out (FR-2.10 b).
+        if (occupant != null && !occupant.equals(defective)) {
             throw ApiException.conflict(ErrorCode.CONFLICT,
                     ("Slot %s already holds %s, so this is an ordinary turnover. Use "
                             + "POST /turnovers and scan %s out.")
@@ -184,12 +187,17 @@ public class TurnoverService {
         requireSlotAccepts(slot, incoming.itemId(), "newAssetId");
 
         TurnoverEntity saved = turnovers.save(TurnoverEntity.awaitingApproval(
-                nextTurnoverId(), slot, incoming.itemId(), machine.location(), body.newAssetId(),
-                body.exceptionType(), body.reason(), actor.userId(), clock.now()));
+                nextTurnoverId(), slot, incoming.itemId(), machine.location(), defective,
+                body.newAssetId(), body.exceptionType(), body.reason(), actor.userId(),
+                clock.now()));
 
-        String detail = "%s raised as %s on empty slot %s (%s), installing %s. Reason: %s"
-                .formatted(saved.getTurnoverId(), body.exceptionType(), slot.getSlotId(),
-                        slot.getMachineId(), body.newAssetId(), body.reason());
+        String detail = (defective == null
+                ? "%s raised as %s on empty slot %s (%s), installing %s. Reason: %s"
+                        .formatted(saved.getTurnoverId(), body.exceptionType(), slot.getSlotId(),
+                                slot.getMachineId(), body.newAssetId(), body.reason())
+                : "%s raised as %s on slot %s (%s): %s arrived defective and is replaced by %s. Reason: %s"
+                        .formatted(saved.getTurnoverId(), body.exceptionType(), slot.getSlotId(),
+                                slot.getMachineId(), defective, body.newAssetId(), body.reason()));
         audit.record(actor, "TURNOVER_EXCEPTION_RAISED", "TURNOVER", saved.getTurnoverId(), detail);
         flags.create(AuditFlagType.TURNOVER_EXCEPTION, FlagSeverity.MEDIUM,
                 "%s on %s".formatted(body.exceptionType(), slot.getSlotId()),
@@ -266,6 +274,10 @@ public class TurnoverService {
                             .formatted(turnoverId, turnover.getStatus()));
         }
 
+        if (turnover.getExceptionType() == TurnoverExceptionType.DEFECTIVE_ON_ARRIVAL
+                && turnover.getOldAssetId() != null) {
+            retireDefective(turnover, actor);
+        }
         unitStatus.transitionIntoSlot(turnover.getNewAssetId(), turnover.getSlotId(), actor,
                 "Turnover %s released".formatted(turnoverId));
         // The lab comes from the machine, not the actor: only a custodian can get here, and a
@@ -287,10 +299,75 @@ public class TurnoverService {
         String base = "%s released: %s is now IN_USE in slot %s on %s."
                 .formatted(t.getTurnoverId(), t.getNewAssetId(), t.getSlotId(), t.getMachineId());
         if (t.isException()) {
-            return base + " Approved as a %s exception. Reason given: %s"
+            String retired = t.getOldAssetId() == null ? ""
+                    : " %s was set to RETIRED (%s).".formatted(t.getOldAssetId(), DEFECTIVE_REASON);
+            return base + retired + " Approved as a %s exception. Reason given: %s"
                     .formatted(t.getExceptionType(), t.getExceptionReason());
         }
         return base + " %s was returned %s.".formatted(t.getOldAssetId(), t.getOldStatus());
+    }
+
+    /** The reason SRS v1.0 FR-2.10 puts on a unit retired as defective on arrival. */
+    static final String DEFECTIVE_REASON = "defective on arrival";
+
+    /**
+     * FR-2.10 (b): the unit that arrived defective leaves service for good, to go back to the
+     * supplier. Installed in the slot, it comes out of it; never installed, it goes straight from
+     * IN_STOCK to RETIRED (FR-3.08). Either way the status service writes the history and audit.
+     */
+    private void retireDefective(TurnoverEntity turnover, CurrentUser actor) {
+        String assetId = turnover.getOldAssetId();
+        UnitSnapshot unit = units.snapshot(assetId);
+        String detail = "RETIRED: %s (turnover %s), for return to the supplier. Reason given: %s"
+                .formatted(DEFECTIVE_REASON, turnover.getTurnoverId(), turnover.getExceptionReason());
+        if (unit.inventoryStatus() == InventoryStatus.RETIRED) {
+            throw ApiException.conflict(ErrorCode.INVALID_STATUS_TRANSITION,
+                    "%s is already RETIRED.".formatted(assetId));
+        }
+        if (turnover.getSlotId().equals(unit.slotId())) {
+            unitStatus.transitionOutOfSlot(assetId, InventoryStatus.RETIRED, actor, detail);
+        } else {
+            unitStatus.transition(assetId, InventoryStatus.RETIRED, actor, detail);
+        }
+        turnover.defectiveRetired();
+    }
+
+    /**
+     * The unit named as defective on arrival, checked; null for a first install. It must exist,
+     * differ from the replacement, fit the slot, and be either IN_STOCK or IN_USE in this slot.
+     */
+    private String defectiveUnit(TurnoverExceptionRequest body, MachineSlotEntity slot) {
+        String defective = body.defectiveAssetId() == null || body.defectiveAssetId().isBlank()
+                ? null : body.defectiveAssetId().trim().toUpperCase(Locale.ROOT);
+        if (body.exceptionType() == TurnoverExceptionType.FIRST_INSTALL) {
+            if (defective != null) {
+                throw fieldError("defectiveAssetId",
+                        "Only a DEFECTIVE_ON_ARRIVAL exception names a defective unit.");
+            }
+            return null;
+        }
+        if (defective == null) {
+            throw fieldError("defectiveAssetId",
+                    "Required for DEFECTIVE_ON_ARRIVAL: the unit that arrived defective.");
+        }
+        if (defective.equalsIgnoreCase(body.newAssetId())) {
+            throw fieldError("defectiveAssetId", "Must differ from the replacement unit.");
+        }
+        UnitSnapshot unit = units.snapshot(defective);
+        requireSlotAccepts(slot, unit.itemId(), "defectiveAssetId");
+        boolean inThisSlot = unit.inventoryStatus() == InventoryStatus.IN_USE
+                && slot.getSlotId().equals(unit.slotId());
+        if (unit.inventoryStatus() != InventoryStatus.IN_STOCK && !inThisSlot) {
+            throw ApiException.conflict(ErrorCode.INVALID_STATUS_TRANSITION,
+                    ("%s is %s; a defective-on-arrival unit is either still IN_STOCK or IN_USE in "
+                            + "slot %s.").formatted(defective, unit.inventoryStatus(), slot.getSlotId()));
+        }
+        return defective;
+    }
+
+    private static ApiException fieldError(String field, String message) {
+        return ApiException.validation("Request validation failed.",
+                List.of(new ApiError.FieldError(field, message)));
     }
 
     // -------------------------------------------------------------------------

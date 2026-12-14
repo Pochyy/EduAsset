@@ -72,6 +72,7 @@ Store these as canonical tokens.
 **Status transitions enforced server-side** (reject anything else):
 
 - `IN_STOCK → IN_USE → RETURNED_EMPTY | RETURNED_PARTIAL | RETIRED`
+- `IN_STOCK → RETIRED` (SRS v1.0 FR-3.08): a unit condemned or found defective before it was ever issued
 - `IN_USE ↔ RETURNED_PARTIAL` for filament spools (FR-2.11)
 - `CONDEMNED_BER → RETIRED` (terminal; can never be issued)
 - `AWAITING_SCAN → READY_TO_APPROVE → RELEASED`
@@ -150,7 +151,7 @@ When `status = NO_RECENT_USE`, `daysToDepletion` is `null` and no Purchase Requi
 
 ### `PUT /items/{itemId}/forecast-settings`
 `CENTRAL_CUSTODIAN`. Body: `{ "leadTimeDays": 21, "safetyBufferDays": 7 }`.
-Validate `leadTimeDays` 14–21 and `safetyBufferDays` 0–30 (integers). Forecast window lengths are
+Validate `leadTimeDays` 1–365 (14–21 is the CIT default, not a limit: SRS/SDD v1.0) and `safetyBufferDays` 0–30 (integers). Forecast window lengths are
 policy values and are changed through `/settings/policy`, not per item.
 
 ### `GET /settings/policy` / `PUT /settings/policy`
@@ -287,6 +288,13 @@ exception endpoint. Creates `AWAITING_SCAN`.
 Body: `{ "slotId": "PRN01-DRM", "newAssetId": "DRM-WIL-2026-005", "exceptionType": "FIRST_INSTALL", "reason": "No drum was installed when the machine was delivered." }`.
 `exceptionType`: `FIRST_INSTALL` or `DEFECTIVE_ON_ARRIVAL`; `reason` is required and logged. Creates
 `AWAITING_APPROVAL` and a `TURNOVER_EXCEPTION` audit flag.
+
+`defectiveAssetId` (SRS v1.0 FR-2.10) is **required for `DEFECTIVE_ON_ARRIVAL`** and refused for
+`FIRST_INSTALL` (`400`, field `defectiveAssetId`). It names the unit that arrived defective: either
+still `IN_STOCK` (never installed; the slot must be empty) or `IN_USE` in this same slot (installed,
+then found defective). Anything else is `409`. It is returned as the turnover's `oldAssetId`. On
+approval that unit is set to `RETIRED` with the reason "defective on arrival" (for return to the
+supplier), `oldStatus` becomes `RETIRED`, and then the new unit is released as usual.
 
 ### `POST /turnovers/{turnoverId}/scan`
 `LAB_ASSISTANT` / `LAB_MANAGER`.
@@ -497,7 +505,7 @@ Returns `[]` for a lot intake because lots have no per-unit QR codes.
 - **Photos:** incident and replacement photos are required; store a URL/reference, not a blob.
 - **Two-person replacement:** the second approver must be a different authenticated user.
 - **Validation:** rejection/review notes ≥ 10 chars; requisition quantity 1–100; intake quantity 1–500;
-  lead time 14–21; safety buffer 0–30; BER threshold 50%.
+  lead time default 14–21 (accepted 1–365); safety buffer 0–30; BER threshold 50%.
 
 ---
 

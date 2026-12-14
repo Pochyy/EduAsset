@@ -192,6 +192,20 @@ class UnitStatusServiceTest {
             assertThat(row.get("issued_ever")).isEqualTo(true);
         }
 
+        /** SRS v1.0 FR-3.08: a unit condemned or found defective before it was ever issued. */
+        @Test
+        @DisplayName("IN_STOCK -> RETIRED for a unit never issued (SRS v1.0 FR-3.08)")
+        void inStockToRetired() {
+            status.transition(STOCK_KEYBOARD, InventoryStatus.RETIRED, CUSTODIAN,
+                    "Defective on arrival");
+
+            Map<String, Object> row = unitRow(STOCK_KEYBOARD);
+            assertThat(row.get("inventory_status")).isEqualTo("RETIRED");
+            assertThat(row.get("issued_ever")).isEqualTo(false);
+            assertThat(history(STOCK_KEYBOARD)).anySatisfy(entry ->
+                    assertThat(String.valueOf(entry.get("detail"))).contains("Defective on arrival"));
+        }
+
         @Test
         @DisplayName("IN_USE -> RETURNED_EMPTY, clearing the slot")
         void inUseToReturnedEmpty() {
@@ -277,14 +291,6 @@ class UnitStatusServiceTest {
         void returnedEmptyCannotBeRetired() {
             assertRejected(SPENT_TONER,
                     () -> status.transition(SPENT_TONER, InventoryStatus.RETIRED, CUSTODIAN, "Scrap"));
-        }
-
-        @Test
-        @DisplayName("IN_STOCK -> RETIRED is refused: not in section 3 (open question)")
-        void inStockCannotBeRetired() {
-            assertRejected(STOCK_KEYBOARD,
-                    () -> status.transition(STOCK_KEYBOARD, InventoryStatus.RETIRED, CUSTODIAN,
-                            "Write-off"));
         }
 
         @Test

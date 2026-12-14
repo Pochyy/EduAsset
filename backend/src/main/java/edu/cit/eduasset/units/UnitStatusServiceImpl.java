@@ -31,9 +31,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class UnitStatusServiceImpl implements UnitStatusService {
 
-    /** API-CONTRACT section 3. Entries guarded by {@code items.partial_return} are checked separately. */
+    /**
+     * API-CONTRACT section 3 and SRS v1.0 FR-3.08. Entries guarded by {@code items.partial_return}
+     * are checked separately. IN_STOCK → RETIRED covers a unit condemned or found defective before
+     * it was ever issued (e.g. a defective-on-arrival return to the supplier, FR-2.10).
+     */
     private static final Map<InventoryStatus, Set<InventoryStatus>> ALLOWED_STATUS = Map.of(
-            InventoryStatus.IN_STOCK, EnumSet.of(InventoryStatus.IN_USE),
+            InventoryStatus.IN_STOCK, EnumSet.of(InventoryStatus.IN_USE, InventoryStatus.RETIRED),
             InventoryStatus.IN_USE, EnumSet.of(
                     InventoryStatus.RETURNED_EMPTY,
                     InventoryStatus.RETURNED_PARTIAL,

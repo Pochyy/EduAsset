@@ -115,7 +115,7 @@ export interface SeedTurnover {
   itemId: string
   oldAssetId: string | null
   /** Return status recorded when the spent unit was scanned. */
-  oldStatus: 'RETURNED_EMPTY' | 'RETURNED_PARTIAL' | null
+  oldStatus: 'RETURNED_EMPTY' | 'RETURNED_PARTIAL' | 'RETIRED' | null
   newAssetId: string
   status: string
   requestedAt: string

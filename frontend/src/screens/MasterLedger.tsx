@@ -47,9 +47,10 @@ const ALL_STATUSES: InventoryStatus[] = [
   'RETIRED',
 ]
 
-// Same rules as the backend's UnitStatusServiceImpl (API-CONTRACT section 3).
+// Same rules as the backend's UnitStatusServiceImpl (API-CONTRACT section 3, SRS v1.0 FR-3.08:
+// IN_STOCK → RETIRED for a unit condemned or found defective before it was issued).
 const ALLOWED_STATUS: Record<InventoryStatus, InventoryStatus[]> = {
-  IN_STOCK: ['IN_USE'],
+  IN_STOCK: ['IN_USE', 'RETIRED'],
   IN_USE: ['RETURNED_EMPTY', 'RETURNED_PARTIAL', 'RETIRED'],
   RETURNED_PARTIAL: ['IN_USE'],
   RETURNED_EMPTY: [],

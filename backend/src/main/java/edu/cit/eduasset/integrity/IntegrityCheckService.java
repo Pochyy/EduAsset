@@ -52,7 +52,10 @@ public class IntegrityCheckService {
     /**
      * When a unit was last put to work, as the data we actually have can answer it.
      *
-     * <p>Three sources, newest wins, because each catches something the others miss.
+     * <p>SRS v1.0 FR-3.27 defines "recorded use" as an issuance, turnover, incident, work order or
+     * QR scan logged for the unit. Four sources cover that, newest wins, because each catches
+     * something the others miss. {@code reconciliation_scans} is the QR scan: a unit scanned in a
+     * room reconciliation was physically handled even though nothing about it changed.
      * {@code units.last_activity_at} is the column the schema nominates for this check and
      * {@code UnitStatusService} stamps it on every transition, but it is null for anything that
      * has never moved since intake. {@code item_issuances} is the real record of a unit being
@@ -73,7 +76,8 @@ public class IntegrityCheckService {
                    u.location,
                    u.lab_id,
                    (now()::date - COALESCE(GREATEST(u.last_activity_at, iss.last_issued,
-                                                    hist.last_at), u.created_at)::date) AS idle_days
+                                                    hist.last_at, scan.last_scanned),
+                                           u.created_at)::date) AS idle_days
               FROM units u
               LEFT JOIN (SELECT asset_id, max(issued_at) AS last_issued
                            FROM item_issuances
@@ -82,9 +86,13 @@ public class IntegrityCheckService {
               LEFT JOIN (SELECT asset_id, max(at) AS last_at
                            FROM unit_history
                           GROUP BY asset_id) hist ON hist.asset_id = u.asset_id
+              LEFT JOIN (SELECT asset_id, max(at) AS last_scanned
+                           FROM reconciliation_scans
+                          GROUP BY asset_id) scan ON scan.asset_id = u.asset_id
              WHERE u.health_state = 'OPERATIONAL'
                AND u.inventory_status <> 'RETIRED'
-               AND COALESCE(GREATEST(u.last_activity_at, iss.last_issued, hist.last_at),
+               AND COALESCE(GREATEST(u.last_activity_at, iss.last_issued, hist.last_at,
+                                     scan.last_scanned),
                             u.created_at) < now() - make_interval(days => ?)
              ORDER BY u.asset_id
             """;

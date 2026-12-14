@@ -251,16 +251,19 @@ class ForecastIntegrationTest {
     }
 
     // -------------------------------------------------------------------------
-    // forecast-settings validation (lead time 14-21, buffer 0-30)
+    // forecast-settings validation (lead time 1-365, buffer 0-30)
     // -------------------------------------------------------------------------
 
+    /** SRS/SDD v1.0: 14-21 days is the default, not a limit; a measured median may replace it. */
     @Test
-    @DisplayName("lead time is accepted at 14 and 21 and rejected at 13 and 22")
+    @DisplayName("lead time outside the 14-21 default is accepted; 1 and 365 are the bounds")
     void leadTimeLimits() throws Exception {
-        assertSettings(14, 7, status().isOk());
-        assertSettings(21, 7, status().isOk());
-        assertSettings(13, 7, status().isBadRequest());
-        assertSettings(22, 7, status().isBadRequest());
+        assertSettings(10, 7, status().isOk());
+        assertSettings(30, 7, status().isOk());
+        assertSettings(1, 7, status().isOk());
+        assertSettings(365, 7, status().isOk());
+        assertSettings(0, 7, status().isBadRequest());
+        assertSettings(366, 7, status().isBadRequest());
     }
 
     @Test
@@ -278,7 +281,7 @@ class ForecastIntegrationTest {
         mvc.perform(put("/items/TNR/forecast-settings")
                         .header("Authorization", "Bearer " + custodianToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"leadTimeDays\":13,\"safetyBufferDays\":7}"))
+                        .content("{\"leadTimeDays\":0,\"safetyBufferDays\":7}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[?(@.field == 'leadTimeDays')]").exists());

@@ -20,5 +20,12 @@ public record TurnoverExceptionRequest(
         @NotNull(message = "Must be FIRST_INSTALL or DEFECTIVE_ON_ARRIVAL.")
         TurnoverExceptionType exceptionType,
         @NotBlank(message = "Required.")
-        @Size(min = 10, message = "Must be at least 10 characters.") String reason) {
+        @Size(min = 10, message = "Must be at least 10 characters.") String reason,
+        /*
+         * SRS v1.0 FR-2.10: the unit that arrived defective, which is set to RETIRED ("defective on
+         * arrival", for return to the supplier) when the custodian approves. Required for
+         * DEFECTIVE_ON_ARRIVAL, refused for FIRST_INSTALL. It is either still IN_STOCK (never
+         * installed) or IN_USE in this same slot (installed, then found defective).
+         */
+        String defectiveAssetId) {
 }

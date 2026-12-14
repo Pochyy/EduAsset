@@ -161,13 +161,33 @@ class TurnoverIntegrationTest {
 
     private ResultActions raiseException(String token, String slotId, String newAssetId,
                                          String exceptionType, String reason) throws Exception {
+        return raiseException(token, slotId, newAssetId, exceptionType, reason, null);
+    }
+
+    private ResultActions raiseException(String token, String slotId, String newAssetId,
+                                         String exceptionType, String reason,
+                                         String defectiveAssetId) throws Exception {
         String reasonJson = reason == null ? "null" : "\"" + reason + "\"";
+        String defectiveJson = defectiveAssetId == null ? "null" : "\"" + defectiveAssetId + "\"";
         return mvc.perform(post("/turnovers/exceptions")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"slotId":"%s","newAssetId":"%s","exceptionType":"%s","reason":%s}
-                        """.formatted(slotId, newAssetId, exceptionType, reasonJson)));
+                        {"slotId":"%s","newAssetId":"%s","exceptionType":"%s","reason":%s,"defectiveAssetId":%s}
+                        """.formatted(slotId, newAssetId, exceptionType, reasonJson, defectiveJson)));
+    }
+
+    /**
+     * A second spare drum for the defective-on-arrival cases: the seed has only one drum in stock.
+     * A copy of DRM-WIL-2026-005 under a new ID, rolled back with the test.
+     */
+    private String extraSpareDrum() {
+        String id = "DRM-WIL-2026-099";
+        jdbc.execute("CREATE TEMP TABLE spare_drum ON COMMIT DROP AS"
+                + " SELECT * FROM units WHERE asset_id = '" + SPARE_DRUM + "'");
+        jdbc.update("UPDATE spare_drum SET asset_id = ?, qr_payload = ?", id, "/items/" + id);
+        jdbc.execute("INSERT INTO units SELECT * FROM spare_drum");
+        return id;
     }
 
     private ResultActions scan(String token, String turnoverId, String assetId,
@@ -586,13 +606,85 @@ class TurnoverIntegrationTest {
         }
 
         @Test
-        @DisplayName("DEFECTIVE_ON_ARRIVAL is accepted on the same terms")
+        @DisplayName("DEFECTIVE_ON_ARRIVAL names the defective unit and goes to the custodian")
         void defectiveOnArrival() throws Exception {
-            raiseException(assistantToken, EMPTY_DRUM_SLOT, SPARE_DRUM, "DEFECTIVE_ON_ARRIVAL",
-                    "The drum arrived cracked and was never installed.")
+            String replacement = extraSpareDrum();
+            raiseException(assistantToken, EMPTY_DRUM_SLOT, replacement, "DEFECTIVE_ON_ARRIVAL",
+                    "The drum arrived cracked and was never installed.", SPARE_DRUM)
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.exceptionType").value("DEFECTIVE_ON_ARRIVAL"))
+                    .andExpect(jsonPath("$.oldAssetId").value(SPARE_DRUM))
                     .andExpect(jsonPath("$.status").value("AWAITING_APPROVAL"));
+            // Nothing changes until the custodian approves.
+            assertThat(unitStatus(SPARE_DRUM)).isEqualTo("IN_STOCK");
+        }
+
+        @Test
+        @DisplayName("DEFECTIVE_ON_ARRIVAL without the defective unit is refused (SRS v1.0 FR-2.10)")
+        void defectiveOnArrivalNeedsTheUnit() throws Exception {
+            raiseException(assistantToken, EMPTY_DRUM_SLOT, SPARE_DRUM, "DEFECTIVE_ON_ARRIVAL",
+                    "The drum arrived cracked and was never installed.")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[?(@.field == 'defectiveAssetId')]").exists());
+        }
+
+        @Test
+        @DisplayName("a FIRST_INSTALL may not name a defective unit")
+        void firstInstallNamesNoDefectiveUnit() throws Exception {
+            raiseException(assistantToken, EMPTY_DRUM_SLOT, SPARE_DRUM, "FIRST_INSTALL",
+                    FIRST_INSTALL_REASON, "DRM-WIL-2026-003")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[?(@.field == 'defectiveAssetId')]").exists());
+        }
+
+        @Test
+        @DisplayName("a used-up unit cannot be called defective on arrival")
+        void spentUnitIsNotDefectiveOnArrival() throws Exception {
+            raiseException(assistantToken, EMPTY_DRUM_SLOT, SPARE_DRUM, "DEFECTIVE_ON_ARRIVAL",
+                    "The drum arrived cracked and was never installed.", "DRM-WIL-2026-003")
+                    .andExpect(status().isConflict());
+        }
+
+        @Test
+        @DisplayName("approving it retires the never-installed defective unit and installs the replacement")
+        void approvalRetiresDefectiveFromStock() throws Exception {
+            String replacement = extraSpareDrum();
+            String id = turnoverIdOf(raiseException(assistantToken, EMPTY_DRUM_SLOT, replacement,
+                    "DEFECTIVE_ON_ARRIVAL", "The drum arrived cracked and was never installed.",
+                    SPARE_DRUM).andExpect(status().isOk()));
+            flush();
+
+            approve(custodianToken, id)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("RELEASED"))
+                    .andExpect(jsonPath("$.oldStatus").value("RETIRED"));
+            flush();
+
+            assertThat(unitStatus(SPARE_DRUM)).isEqualTo("RETIRED");
+            assertThat(jdbc.queryForObject("SELECT issued_ever FROM units WHERE asset_id = ?",
+                    Boolean.class, SPARE_DRUM)).isFalse();
+            assertThat(jdbc.queryForList("SELECT detail FROM unit_history WHERE asset_id = ?",
+                    String.class, SPARE_DRUM)).anySatisfy(d -> assertThat(d).contains("defective on arrival"));
+            assertThat(unitStatus(replacement)).isEqualTo("IN_USE");
+            assertThat(unitSlot(replacement)).isEqualTo(EMPTY_DRUM_SLOT);
+        }
+
+        @Test
+        @DisplayName("approving it takes an installed defective unit out of the slot and retires it")
+        void approvalRetiresDefectiveFromSlot() throws Exception {
+            releaseSeedToner(); // NEW_TONER is now IN_USE in the toner slot
+            String id = turnoverIdOf(raiseException(assistantToken, TONER_SLOT, SPARE_TONER,
+                    "DEFECTIVE_ON_ARRIVAL", "Streaks on every page from the first print.",
+                    NEW_TONER).andExpect(status().isOk()));
+            flush();
+
+            approve(custodianToken, id).andExpect(status().isOk());
+            flush();
+
+            assertThat(unitStatus(NEW_TONER)).isEqualTo("RETIRED");
+            assertThat(unitSlot(NEW_TONER)).isNull();
+            assertThat(unitStatus(SPARE_TONER)).isEqualTo("IN_USE");
+            assertThat(unitSlot(SPARE_TONER)).isEqualTo(TONER_SLOT);
         }
 
         @Test

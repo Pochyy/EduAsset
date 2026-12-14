@@ -124,15 +124,22 @@ public class TurnoverEntity {
     /**
      * A first-install or defective-on-arrival exception: there is no unit to scan out, so it goes
      * straight to the custodian with the lab's reason attached
-     * ({@code POST /turnovers/exceptions}).
+     * ({@code POST /turnovers/exceptions}). For a defective-on-arrival exception
+     * {@code defectiveAssetId} names the unit that arrived defective (SRS v1.0 FR-2.10); it is kept
+     * as the old unit and retired when the custodian approves.
      */
     static TurnoverEntity awaitingApproval(String turnoverId, MachineSlotEntity slot, String itemId,
-                                           String location, String newAssetId,
-                                           TurnoverExceptionType exceptionType, String reason,
-                                           String requestedBy, OffsetDateTime at) {
+                                           String location, String defectiveAssetId,
+                                           String newAssetId, TurnoverExceptionType exceptionType,
+                                           String reason, String requestedBy, OffsetDateTime at) {
         return new TurnoverEntity(turnoverId, slot.getMachineId(), slot.getSlotId(), itemId,
-                location, null, newAssetId, TurnoverStatus.AWAITING_APPROVAL, exceptionType,
-                reason, requestedBy, at);
+                location, defectiveAssetId, newAssetId, TurnoverStatus.AWAITING_APPROVAL,
+                exceptionType, reason, requestedBy, at);
+    }
+
+    /** Records that the defective-on-arrival unit was set to RETIRED on approval (FR-2.10). */
+    void defectiveRetired() {
+        this.oldStatus = InventoryStatus.RETIRED;
     }
 
     /** Records a matched scan: the old unit's new status, and the move to READY_TO_APPROVE. */

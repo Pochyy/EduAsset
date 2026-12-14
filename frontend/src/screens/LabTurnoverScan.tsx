@@ -57,6 +57,8 @@ export function LabTurnoverScan() {
   const [exceptionType, setExceptionType] =
     useState<TurnoverExceptionType>('FIRST_INSTALL')
   const [exceptionNewId, setExceptionNewId] = useState('')
+  // FR-2.10 (SRS v1.0): the unit that arrived defective; it is RETIRED when the Custodian approves.
+  const [exceptionDefectiveId, setExceptionDefectiveId] = useState('')
   const [exceptionReason, setExceptionReason] = useState('')
   const [exceptionTried, setExceptionTried] = useState(false)
   const [requestNewId, setRequestNewId] = useState('')
@@ -119,6 +121,21 @@ export function LabTurnoverScan() {
       : undefined
   const exceptionUnitError =
     exceptionTried && !exceptionUnitId ? 'Type the asset ID of the new unit.' : undefined
+  // An occupied slot can only take a defective-on-arrival exception, for the unit in it.
+  const effectiveExceptionType: TurnoverExceptionType = activeUnit
+    ? 'DEFECTIVE_ON_ARRIVAL'
+    : exceptionType
+  const defectiveUnitId = activeUnit
+    ? activeUnit.assetId
+    : exceptionDefectiveId.trim().toUpperCase()
+  const exceptionDefectiveError =
+    exceptionTried && effectiveExceptionType === 'DEFECTIVE_ON_ARRIVAL' && !defectiveUnitId
+      ? 'Type the asset ID of the unit that arrived defective.'
+      : exceptionTried &&
+          effectiveExceptionType === 'DEFECTIVE_ON_ARRIVAL' &&
+          defectiveUnitId === exceptionUnitId
+        ? 'The defective unit and the new unit must be different.'
+        : undefined
 
   const banner = result
     ? result.ok
@@ -179,6 +196,7 @@ export function LabTurnoverScan() {
     setReturnMode('empty')
     setExceptionTried(false)
     setExceptionNewId('')
+    setExceptionDefectiveId('')
     setExceptionReason('')
     setRequestNewId('')
   }
@@ -275,7 +293,14 @@ export function LabTurnoverScan() {
   async function requestException(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setExceptionTried(true)
-    if (!exceptionUnitId || exceptionReason.trim().length < 10) return
+    const defective = effectiveExceptionType === 'DEFECTIVE_ON_ARRIVAL'
+    if (
+      !exceptionUnitId ||
+      exceptionReason.trim().length < 10 ||
+      (defective && (!defectiveUnitId || defectiveUnitId === exceptionUnitId))
+    ) {
+      return
+    }
 
     let saved: { turnoverId: string }
     setBusy(true)
@@ -283,8 +308,9 @@ export function LabTurnoverScan() {
       saved = await post<{ turnoverId: string }>('/turnovers/exceptions', {
         slotId: slotConfig.slotId,
         newAssetId: exceptionUnitId,
-        exceptionType,
+        exceptionType: effectiveExceptionType,
         reason: exceptionReason.trim(),
+        ...(defective ? { defectiveAssetId: defectiveUnitId } : {}),
       })
     } catch (error) {
       showToast('error', 'Exception not sent', errorMessage(error))
@@ -296,10 +322,13 @@ export function LabTurnoverScan() {
     setExceptionTried(false)
     setExceptionReason('')
     setExceptionNewId('')
+    setExceptionDefectiveId('')
     showToast(
       'info',
       `${saved.turnoverId} sent for approval`,
-      `${exceptionUnitId} is waiting for the Custodian’s exception decision (${exceptionLabel[exceptionType]}).`,
+      defective
+        ? `${exceptionUnitId} replaces ${defectiveUnitId}, which will be RETIRED as defective on arrival once the Custodian approves.`
+        : `${exceptionUnitId} is waiting for the Custodian’s exception decision (${exceptionLabel[effectiveExceptionType]}).`,
     )
   }
 
@@ -568,15 +597,16 @@ export function LabTurnoverScan() {
         </Card>
       </div>
 
-      {!activeUnit && !openTurnover ? (
+      {!openTurnover ? (
         <Card className="flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-0.5">
             <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
               Request a turnover exception
             </h2>
             <p className="text-[13px] leading-relaxed text-muted">
-              Allowed only for an empty slot. The Custodian must approve the reason before a unit
-              is released.
+              {activeUnit
+                ? `Only if ${activeUnit.assetId} arrived defective. It will be set to RETIRED (defective on arrival) for return to the supplier once the Custodian approves.`
+                : 'For an empty slot: a first install, or a unit that arrived defective. The Custodian must approve the reason before a unit is released.'}
             </p>
           </div>
 
@@ -585,15 +615,41 @@ export function LabTurnoverScan() {
               <Field label="Exception type" htmlFor="exception-type">
                 <Select
                   id="exception-type"
-                  value={exceptionType}
+                  value={effectiveExceptionType}
+                  disabled={Boolean(activeUnit)}
                   onChange={(event) =>
                     setExceptionType(event.target.value as TurnoverExceptionType)
                   }
                 >
-                  <option value="FIRST_INSTALL">First install in an empty slot</option>
+                  {activeUnit ? null : (
+                    <option value="FIRST_INSTALL">First install in an empty slot</option>
+                  )}
                   <option value="DEFECTIVE_ON_ARRIVAL">Defective on arrival</option>
                 </Select>
               </Field>
+
+              {effectiveExceptionType === 'DEFECTIVE_ON_ARRIVAL' ? (
+                <Field
+                  label="Defective unit"
+                  htmlFor="exception-defective"
+                  error={exceptionDefectiveError}
+                  hint={
+                    activeUnit
+                      ? 'The unit now in this slot.'
+                      : 'The unit that arrived defective. It is set to RETIRED on approval.'
+                  }
+                >
+                  <Input
+                    id="exception-defective"
+                    value={activeUnit ? activeUnit.assetId : exceptionDefectiveId}
+                    readOnly={Boolean(activeUnit)}
+                    onChange={(event) => setExceptionDefectiveId(event.target.value)}
+                    placeholder="e.g. DRM-WIL-2026-005"
+                    aria-invalid={Boolean(exceptionDefectiveError)}
+                    className="font-mono"
+                  />
+                </Field>
+              ) : null}
 
               <Field
                 label="New unit"

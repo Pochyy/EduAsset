@@ -220,6 +220,14 @@ export function TurnoverApproval() {
                     <span className="text-[13px] leading-relaxed text-ink">
                       <strong>{exceptionLabel(turnover.exceptionType)}.</strong>{' '}
                       {turnover.exceptionReason}
+                      {turnover.exceptionType === 'DEFECTIVE_ON_ARRIVAL' && turnover.oldAssetId ? (
+                        <>
+                          {' '}
+                          {released || turnover.oldStatus === 'RETIRED'
+                            ? `${turnover.oldAssetId} was set to RETIRED (defective on arrival).`
+                            : `Approving sets ${turnover.oldAssetId} to RETIRED (defective on arrival) for return to the supplier.`}
+                        </>
+                      ) : null}
                     </span>
                   </div>
                 ) : null}
@@ -292,6 +300,9 @@ export function TurnoverApproval() {
               <>
                 The {exceptionLabel(confirming.exceptionType)?.toLowerCase() ?? 'turnover'}{' '}
                 exception was approved: “{confirming.exceptionReason}”.{' '}
+                {confirming.exceptionType === 'DEFECTIVE_ON_ARRIVAL' && confirming.oldAssetId
+                  ? `${confirming.oldAssetId} will be set to RETIRED (defective on arrival). `
+                  : null}
               </>
             ) : (
               <>
