@@ -156,20 +156,9 @@ export interface Call {
   headers: Record<string, string>
   /** The real server's answer. */
   status?: number
+  /** Set when the call never reached the server (a network or encoding error). */
+  error?: string
   response?: unknown
-}
-
-let nodeFormData: (new () => FormData) | null = null
-
-/** Node's FormData class (jsdom replaces the global one, and Node's fetch only sends its own). */
-async function NodeFormData() {
-  if (!nodeFormData) {
-    const sample = await new Response('a=1', {
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    }).formData()
-    nodeFormData = sample.constructor as new () => FormData
-  }
-  return nodeFormData
 }
 
 async function bytesOf(blob: Blob): Promise<ArrayBuffer> {
@@ -182,21 +171,41 @@ async function bytesOf(blob: Blob): Promise<ArrayBuffer> {
   })
 }
 
-/** Rebuilds a jsdom FormData (with jsdom Files) as a Node FormData so the upload really happens. */
-async function toNodeBody(body: BodyInit | null | undefined): Promise<BodyInit | null | undefined> {
-  if (!(body instanceof FormData)) return body
-  const NodeForm = await NodeFormData()
-  const out = new NodeForm()
+/**
+ * Writes a jsdom FormData out as a multipart/form-data body by hand, so the upload really
+ * happens. Node's fetch only sends its own FormData, and Node's FormData refuses jsdom's Files
+ * (and, inside the test environment, even Node's own Blobs), so no FormData or Blob is used.
+ */
+async function toNodeBody(
+  body: BodyInit | null | undefined,
+): Promise<{ body: BodyInit | null | undefined; contentType?: string }> {
+  if (!(body instanceof FormData)) return { body }
+  const boundary = `----eduasset-test-${Math.random().toString(16).slice(2)}`
+  const encoder = new TextEncoder()
+  const parts: Uint8Array[] = []
   for (const [key, value] of body.entries()) {
-    if (typeof value === 'string') out.append(key, value)
-    else {
+    if (typeof value === 'string') {
+      parts.push(encoder.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`))
+    } else {
       const file = value as File
-      // A Blob made by Node's Response is Node's own Blob, which Node's FormData can send.
-      const node = await new Response(await bytesOf(file), { headers: { 'Content-Type': file.type } }).blob()
-      out.append(key, node, file.name)
+      parts.push(
+        encoder.encode(
+          `--${boundary}\r\nContent-Disposition: form-data; name="${key}"; filename="${file.name}"\r\n` +
+            `Content-Type: ${file.type || 'application/octet-stream'}\r\n\r\n`,
+        ),
+      )
+      parts.push(new Uint8Array(await bytesOf(file)))
+      parts.push(encoder.encode('\r\n'))
     }
   }
-  return out as unknown as BodyInit
+  parts.push(encoder.encode(`--${boundary}--\r\n`))
+  const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0))
+  let offset = 0
+  for (const part of parts) {
+    out.set(part, offset)
+    offset += part.length
+  }
+  return { body: out, contentType: `multipart/form-data; boundary=${boundary}` }
 }
 
 /**
@@ -225,7 +234,16 @@ export function recordCalls({ unreachable = false }: { unreachable?: boolean } =
     }
     calls.push(call)
     const target = unreachable ? `http://127.0.0.1:9${url.pathname}${url.search}` : url.toString()
-    const response = await nodeFetch(target, { ...init, body: await toNodeBody(init?.body) })
+    let response: Response
+    try {
+      const { body: sent, contentType } = await toNodeBody(init?.body)
+      const headers = { ...((init?.headers as Record<string, string> | undefined) ?? {}) }
+      if (contentType) headers['Content-Type'] = contentType
+      response = await nodeFetch(target, { ...init, headers, body: sent })
+    } catch (err) {
+      call.error = String((err as Error)?.cause ?? err)
+      throw err
+    }
     call.status = response.status
     try {
       call.response = JSON.parse(await response.clone().text())

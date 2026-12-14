@@ -12,12 +12,18 @@ async function scan(user: UserEvent, assetId: string) {
   await user.clear(input)
   await user.type(input, assetId)
   await user.click(screen.getByRole('button', { name: /add scan/i }))
+  // The scan is saved on the server first; wait until the screen has taken it (the field clears)
+  // or refused it (an error shows) before the next one.
+  await waitFor(() => expect((input as HTMLInputElement).value === '' || screen.queryByRole('alert') !== null).toBe(true))
 }
 
 /** Two units the server places in WIL Lab 3, and one that belongs somewhere else. */
 async function scanPlan() {
   const units = await readAll<UnitRow>('custodian', '/units')
-  const inRoom = units.filter((unit) => unit.labId === 'WIL-LAB-3' && unit.inventoryStatus !== 'RETIRED')
+  // The server expects only durable equipment in a room (consumables are not walked).
+  const inRoom = units.filter(
+    (unit) => unit.labId === 'WIL-LAB-3' && unit.category === 'DURABLE' && unit.inventoryStatus !== 'RETIRED',
+  )
   const elsewhere = units.find((unit) => unit.labId && unit.labId !== 'WIL-LAB-3' && unit.inventoryStatus !== 'RETIRED')!
   expect(inRoom.length).toBeGreaterThanOrEqual(2)
   return { first: inRoom[0].assetId, second: inRoom[1].assetId, stranger: elsewhere.assetId }
@@ -122,6 +128,8 @@ describe('TC-30 record integrity: match rate per room', () => {
 
     await renderApp('/central/reconciliation')
     const table = (await screen.findByRole('heading', { name: /match rate by room/i })).closest('div')!.parentElement!
+    // The sessions load after the heading shows; wait for every room's row.
+    for (const session of latest.values()) await within(table).findByText(session.roomName)
     const row = (text: string) => within(table).getByText(text).closest('tr')!
     let matched = 0
     let counted = 0

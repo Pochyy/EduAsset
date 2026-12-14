@@ -572,7 +572,7 @@ export function Reconciliation() {
                 <TR>
                   <TD className="font-bold">All rooms</TD>
                   <TD className="text-muted">
-                    {finished.length} finished session{finished.length === 1 ? '' : 's'}
+                    {latestByRoom.length} finished session{latestByRoom.length === 1 ? '' : 's'}
                   </TD>
                   <TD />
                   <TD numeric className="font-bold">{overallCounted}</TD>

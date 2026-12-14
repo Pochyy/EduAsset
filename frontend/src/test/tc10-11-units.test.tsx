@@ -146,8 +146,9 @@ describe('TC-10 unit identity, QR labels and lot records', () => {
     await user.click(within(panel).getByRole('button', { name: /reprint qr label/i }))
     await waitFor(() => expect(tab.location.href).toMatch(/^blob:/))
     expect(backend.callsTo('GET', `/units/${unit.assetId}/qr`)[0].status).toBe(200)
+    // The reprint is recorded by a second request that may still be on its way.
+    await waitFor(() => expect(backend.callsTo('POST', `/units/${unit.assetId}/reprint-qr`)[0]?.status).toBe(200))
     const [reprint] = backend.callsTo('POST', `/units/${unit.assetId}/reprint-qr`)
-    expect(reprint.status).toBe(200)
     expect(reprint.response).toMatchObject({ assetId: unit.assetId })
   })
 })
