@@ -191,9 +191,18 @@ public class ReplacementService {
             raiseIntegrityFlags(id, (String) r.get("old_asset_id"), newId);
         }
         if (!check.valid()) {
-            audit.record(actor, "REPLACEMENT_RULES_FAILED", "REPLACEMENT", id,
-                    newId + " failed: " + check.rules().stream().filter(rule -> !rule.passed())
-                            .map(Rule::code).reduce((x, y) -> x + ", " + y).orElse(""));
+            String failed = check.rules().stream().filter(rule -> !rule.passed())
+                    .map(Rule::code).reduce((x, y) -> x + ", " + y).orElse("");
+            audit.record(actor, "REPLACEMENT_RULES_FAILED", "REPLACEMENT", id, newId + " failed: " + failed);
+            // The refused attempt itself goes to the audit queue (FR-3.22, FR-3.25). The request
+            // stays open so the custodian can offer a valid unit; reject() is for ending it.
+            String reasons = check.rules().stream().filter(rule -> !rule.passed())
+                    .map(Rule::note).reduce((x, y) -> x + " " + y).orElse("");
+            String entity = newId.length() > 40 ? newId.substring(0, 40) : newId;
+            flags.create(AuditFlagType.REJECTED_REPLACEMENT, FlagSeverity.HIGH, "Replacement rejected: " + entity,
+                    entity, "%s · %s · %s".formatted(id, date(clock.now()), actor.name()),
+                    "%s was offered as the new unit for %s (%s) and refused: %s".formatted(
+                            entity, r.get("old_asset_id"), id, reasons.isBlank() ? failed : reasons));
             throw ruleFailure(check);
         }
         jdbc.update("UPDATE replacements SET new_asset_id = ?, version = version + 1 WHERE replacement_id = ?", newId, id);

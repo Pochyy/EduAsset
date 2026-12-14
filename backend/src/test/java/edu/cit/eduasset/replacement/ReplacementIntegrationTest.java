@@ -212,6 +212,12 @@ class ReplacementIntegrationTest {
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.fieldErrors[?(@.field == 'DIFFERENT_ID')]").exists());
         assertThat(field("SELECT coalesce(new_asset_id, '-') FROM replacements WHERE replacement_id = 'RR-0043'")).isEqualTo("-");
+        // Each refused attempt is flagged for the audit queue, and the request stays open.
+        for (String refused : new String[] {"KB-0099", "KB-0101", "KB-0007"}) {
+            assertThat(count("audit_flags WHERE type = 'REJECTED_REPLACEMENT' AND entity_id = '" + refused + "' AND NOT reviewed"))
+                    .as(refused).isEqualTo(1);
+        }
+        assertThat(field("SELECT status FROM replacements WHERE replacement_id = 'RR-0043'")).isEqualTo("OLD_UNIT_VERIFIED");
     }
 
     @Test

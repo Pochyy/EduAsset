@@ -42,10 +42,14 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 
 type Body = Record<string, unknown> | unknown[] | FormData | undefined
 
-export async function api<T>(method: string, path: string, body?: Body): Promise<T> {
+/**
+ * @param options.token send this session instead of the signed-in user's, e.g. a second
+ *     approver confirming at the custodian's screen (FR-3.23)
+ */
+export async function api<T>(method: string, path: string, body?: Body, options: { token?: string } = {}): Promise<T> {
   // Only Authorization and Content-Type are allowed by the backend's CORS config.
   const headers: Record<string, string> = {}
-  const token = tokenStore.get()
+  const token = options.token ?? tokenStore.get()
   if (token) headers.Authorization = `Bearer ${token}`
 
   let payload: BodyInit | undefined
@@ -78,7 +82,7 @@ export async function api<T>(method: string, path: string, body?: Body): Promise
       message?: string
       fieldErrors?: FieldError[]
     }
-    if (response.status === 401 && token && onUnauthorized) onUnauthorized()
+    if (response.status === 401 && token && !options.token && onUnauthorized) onUnauthorized()
     throw new ApiError(
       response.status,
       err.code ?? `HTTP_${response.status}`,
@@ -156,6 +160,8 @@ export interface VerifiedUser {
   name: string
   role: string
   portal: 'CENTRAL' | 'LAB' | null
+  /** The session the check produced, for one action taken as this person. Never stored. */
+  token?: string
 }
 
 /**
@@ -180,6 +186,7 @@ export async function verifyCredentials(
   }
   const data = (await response.json().catch(() => ({}))) as {
     user?: VerifiedUser
+    token?: string
     code?: string
     message?: string
     fieldErrors?: FieldError[]
@@ -193,7 +200,7 @@ export async function verifyCredentials(
       data,
     )
   }
-  return data.user
+  return { ...data.user, token: data.token }
 }
 
 /** A human-readable message for a failed call, preferring the first field error. */

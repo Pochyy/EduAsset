@@ -4,9 +4,8 @@
 // missing.
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { seed } from '../data/seed'
 import { renderApp } from './renderApp'
-import { apiAs, readAll, type FlagRow } from './realBackend'
+import { apiAs, read, readAll, type FlagRow } from './realBackend'
 
 const card = (title: string) => screen.getAllByText(title)[0].closest('section > div') as HTMLElement
 
@@ -100,30 +99,35 @@ describe('TC-17 suspicious-pattern flags and flag review', () => {
     expect(within(target).getByRole('link', { name: /decide in requisition review/i })).toHaveAttribute('href', '/central/requisitions')
   })
 
-  it('a flag raised in this browser (rejected replacement) is reviewed without a server call and survives a reload', async () => {
-    const serverFlag = await openReconciliationFlag()
-    const oldId = seed.replacements[0].oldAssetId
+  it('a rejected replacement attempt is flagged on the server and reviewed there', async (context) => {
+    const requests = await read<{ replacementId: string; oldAssetId: string; status: string }[]>('custodian', '/replacements')
+    const open = requests.find((entry) => entry.status === 'DRAFT' || entry.status === 'OLD_UNIT_VERIFIED')
+    if (!open) return context.skip('No replacement request is open on the server.')
+    const oldId = open.oldAssetId
     const { user, backend } = await renderApp('/central/replacements')
-    // Re-entering the old unit's own ID is refused and flagged in this browser.
+    // Offering the old unit's own ID as the new one is refused, logged and flagged by the server.
+    const scan = await screen.findByLabelText(/old unit’s asset id/i)
+    await user.clear(scan)
+    await user.type(scan, oldId)
+    const verify = screen.getByRole('button', { name: /verify scan/i })
+    await user.click(verify)
+    await waitFor(() => expect(backend.callsTo('POST', /\/scan-old$/)[0]?.status).toBe(200))
+    await waitFor(() => expect(verify).toBeEnabled())
+    await screen.findByText('SCAN VERIFIED')
     await user.type(screen.getByLabelText(/new unit’s asset id/i), oldId)
     await user.click(screen.getByRole('button', { name: /log rejected attempt/i }))
+    await waitFor(() => expect(backend.callsTo('POST', /\/verify-new$/)[0]?.status).toBe(422))
+
     await user.click(screen.getByRole('link', { name: /audit queue/i }))
     await user.click(await screen.findByRole('tab', { name: /rejected attempts/i }))
-
-    const local = card(`Replacement rejected: ${oldId}`)
-    await user.click(within(local).getByRole('button', { name: /mark as reviewed/i }))
-    await user.type(within(local).getByLabelText(/review note/i), 'Staff typed the old keyboard ID.')
-    await user.click(within(local).getByRole('button', { name: /save review/i }))
-    expect(backend.callsTo('POST', /\/audit-flags\/.+\/review/)).toHaveLength(0)
-
-    // Reviewing a server flag reloads the server's flags; the local flag must still be there.
-    await user.click(screen.getByRole('tab', { name: /^reconciliation/i }))
-    const other = card(serverFlag.title)
-    await user.click(within(other).getByRole('button', { name: /mark as reviewed/i }))
-    await user.type(within(other).getByLabelText(/review note/i), `Checked the room on test run ${Date.now()}.`)
-    await user.click(within(other).getByRole('button', { name: /save review/i }))
-    await waitFor(() => expect(backend.callsTo('GET', '/audit-flags').length).toBeGreaterThan(1))
+    const flag = await screen.findByText(`Replacement rejected: ${oldId}`)
+    const target = flag.closest('section > div') as HTMLElement
+    const note = `Staff typed the old keyboard ID on test run ${Date.now()}.`
+    await user.click(within(target).getByRole('button', { name: /mark as reviewed/i }))
+    await user.type(within(target).getByLabelText(/review note/i), note)
+    await user.click(within(target).getByRole('button', { name: /save review/i }))
+    await waitFor(() => expect(backend.callsTo('POST', /\/audit-flags\/.+\/review/)[0]?.status).toBe(200))
     await user.click(screen.getByRole('tab', { name: /^reviewed/i }))
-    expect(await screen.findByText(reviewLine('Staff typed the old keyboard ID.'))).toBeInTheDocument()
+    expect(await screen.findByText(reviewLine(note))).toBeInTheDocument()
   })
 })
