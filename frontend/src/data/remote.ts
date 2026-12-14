@@ -12,6 +12,7 @@ import type {
   SeedAuditFlag,
   SeedCondemnation,
   SeedLot,
+  SeedMachineSlot,
   SeedRepair,
   SeedRequisition,
   SeedTurnover,
@@ -246,6 +247,8 @@ export function mergeForecast(rows: ForecastRow[], remote: ForecastDto[]): Forec
 
 export interface RemoteSnapshot {
   units?: SeedUnit[]
+  /** GET /machine-slots: a lab user's own lab, every lab for central users (FR-2.09). */
+  machineSlots?: SeedMachineSlot[]
   requisitions?: SeedRequisition[]
   turnovers?: SeedTurnover[]
   workOrders?: SeedWorkOrder[]
@@ -268,9 +271,10 @@ export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
   const isLab = role === 'LAB_ASSISTANT' || role === 'LAB_MANAGER'
   const canSeeOps = isCustodian || isLab
 
-  const [units, requisitions, turnovers, workOrders, auditFlags, policy, forecast, lots, auditLog, repairs, condemnations] =
+  const [units, machineSlots, requisitions, turnovers, workOrders, auditFlags, policy, forecast, lots, auditLog, repairs, condemnations] =
     await Promise.all([
       getAllPages<UnitDto>('/units'),
+      get<SeedMachineSlot[]>('/machine-slots'),
       canSeeOps ? getAllPages<RequisitionDto>('/requisitions') : undefined,
       canSeeOps ? getAllPages<TurnoverDto>('/turnovers') : undefined,
       canSeeOps ? getAllPages<WorkOrderDto>('/work-orders') : undefined,
@@ -289,6 +293,7 @@ export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
 
   return {
     units: units.map(toUnit),
+    machineSlots,
     requisitions: requisitions?.map(toRequisition),
     turnovers: turnovers?.map(toTurnover),
     workOrders: workOrders?.map(toWorkOrder),

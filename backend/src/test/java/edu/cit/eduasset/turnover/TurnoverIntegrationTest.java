@@ -1007,6 +1007,69 @@ class TurnoverIntegrationTest {
     }
 
     // -------------------------------------------------------------------------
+    // GET /machine-slots
+    // -------------------------------------------------------------------------
+
+    @Nested
+    @DisplayName("GET /machine-slots lists the slots the caller may see (FR-2.09)")
+    class MachineSlots {
+
+        private ResultActions slots(String token, String labId) throws Exception {
+            var req = get("/machine-slots").header("Authorization", "Bearer " + token);
+            return mvc.perform(labId == null ? req : req.param("labId", labId));
+        }
+
+        @Test
+        @DisplayName("a lab user gets only their own lab's slots")
+        void labUserSeesOwnLabOnly() throws Exception {
+            slots(assistantToken, null)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(2))
+                    .andExpect(jsonPath("$[0].id").value(TONER_SLOT))
+                    .andExpect(jsonPath("$[0].machineId").value("WIL-PRN-01"))
+                    .andExpect(jsonPath("$[0].slotName").value("Black"))
+                    .andExpect(jsonPath("$[0].labId").value(ASSISTANT_LAB))
+                    .andExpect(jsonPath("$[1].id").value(EMPTY_DRUM_SLOT))
+                    .andExpect(jsonPath("$[1].labId").value(ASSISTANT_LAB));
+            slots(managerToken, MANAGER_LAB)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(3))
+                    .andExpect(jsonPath("$[0].id").value(SPOOL_SLOT))
+                    .andExpect(jsonPath("$[0].labId").value(MANAGER_LAB));
+        }
+
+        @Test
+        @DisplayName("a lab user asking for another lab is refused")
+        void otherLabRefused() throws Exception {
+            slots(assistantToken, MANAGER_LAB)
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+
+        @Test
+        @DisplayName("the custodian and the second approver get every lab, or the one they name")
+        void centralSeesEveryLab() throws Exception {
+            slots(custodianToken, null)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(7));
+            slots(custodianToken, MANAGER_LAB)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(3));
+            slots(tokenFor("inventory.staff@cit.edu", "CENTRAL"), null)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(7));
+        }
+
+        @Test
+        @DisplayName("an unknown lab is 404")
+        void unknownLab() throws Exception {
+            slots(custodianToken, "WIL-LAB-99")
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Lab WIL-LAB-99 was not found."));
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // GET /labs/{labId}/inventory
     // -------------------------------------------------------------------------
 

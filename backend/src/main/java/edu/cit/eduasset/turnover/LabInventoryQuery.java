@@ -56,6 +56,15 @@ class LabInventoryQuery {
              ORDER BY u.asset_id
             """;
 
+    /** The slots alone, for one lab or (null) every lab. The lab is the machine's. */
+    private static final String SLOTS = """
+            SELECT s.slot_id, s.machine_id, s.slot_name, m.lab_id
+              FROM machine_slots s
+              JOIN units m ON m.asset_id = s.machine_id
+             WHERE CAST(? AS varchar) IS NULL OR m.lab_id = ?
+             ORDER BY s.slot_id
+            """;
+
     private static final RowMapper<LabInventoryRow> SLOT_MAPPER = (rs, n) -> new LabInventoryRow(
             rs.getString("machine_id"),
             rs.getString("slot_id"),
@@ -104,6 +113,16 @@ class LabInventoryQuery {
         List<LabInventoryRow> rows = new ArrayList<>(jdbc.query(SLOT_ROWS, SLOT_MAPPER, labId));
         rows.addAll(jdbc.query(PARTIAL_ROWS, PARTIAL_MAPPER, labId));
         return rows;
+    }
+
+    /** Slots of one lab's machines, or of every lab when {@code labId} is null. */
+    @Transactional(readOnly = true)
+    List<MachineSlotDto> slots(String labId) {
+        return jdbc.query(SLOTS, (rs, n) -> new MachineSlotDto(
+                rs.getString("slot_id"),
+                rs.getString("machine_id"),
+                rs.getString("slot_name"),
+                rs.getString("lab_id")), labId, labId);
     }
 
     private static InventoryStatus status(String token) {

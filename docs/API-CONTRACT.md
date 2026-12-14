@@ -322,6 +322,12 @@ Returns machine rows with `machineId`, `slotId`, `slotName`, the active `unitId`
 1-to-1 consumable lot/partial status. Partial spools are returned with `inventoryStatus =
 RETURNED_PARTIAL` and no slot until re-issued.
 
+### `GET /machine-slots?labId=`
+Every role that can sign in. The machine slots themselves, filled or empty, ordered by `id`:
+`[{ "id": "PRN01-BLK", "machineId": "WIL-PRN-01", "slotName": "Black", "labId": "WIL-LAB-3" }]`.
+Without `labId`, lab users get their own lab's slots and central users get every lab's. A lab user
+naming another lab gets `403 FORBIDDEN`; an unknown lab is `404`.
+
 ### `POST /units/{assetId}/reissue`
 `LAB_ASSISTANT` / `LAB_MANAGER`. Re-issues a `RETURNED_PARTIAL` spool into an empty compatible slot.
 Requires the slot to be empty; sets the unit `IN_USE` and assigns `slotId`. It never creates a new

@@ -116,15 +116,15 @@ interface AppDataContextValue {
   reload: () => Promise<void>
 }
 
-// Units, requisitions, turnovers, work orders and audit flags come from the backend and start
-// empty, as do lots (GET /lots). Items and machine slots are reference data (the same file seeds
-// the database). Repairs and condemnations load from GET /repairs and GET /condemnations, and the
+// Units, machine slots, requisitions, turnovers, work orders and audit flags come from the backend
+// and start empty, as do lots (GET /lots). Items are reference data (the same file seeds the
+// database). Repairs and condemnations load from GET /repairs and GET /condemnations, and the
 // Verified Replacement screen reads GET /replacements itself; the custodian's audit log loads
 // from GET /audit-log.
 const initialData: AppData = {
   units: [],
   items: seed.items,
-  machineSlots: seed.machineSlots,
+  machineSlots: [],
   requisitions: [],
   turnovers: [],
   replacements: [],

@@ -431,6 +431,33 @@ public class TurnoverService {
     }
 
     // -------------------------------------------------------------------------
+    // GET /machine-slots
+    // -------------------------------------------------------------------------
+
+    /**
+     * The machine slots the caller may see. Without {@code labId} a lab user gets their own lab
+     * and a central user gets every lab; asking for another lab is refused as in
+     * {@link #labInventory}.
+     */
+    @Transactional(readOnly = true)
+    public List<MachineSlotDto> machineSlots(String labId, CurrentUser actor) {
+        if (labId == null) {
+            if (actor.canAccessLab(null)) {
+                return inventory.slots(null);
+            }
+            return actor.labId() == null ? List.of() : inventory.slots(actor.labId());
+        }
+        if (!inventory.labExists(labId)) {
+            throw ApiException.notFound("Lab", labId);
+        }
+        if (!actor.canAccessLab(labId)) {
+            throw ApiException.forbidden(ErrorCode.FORBIDDEN,
+                    "%s is not your lab.".formatted(labId));
+        }
+        return inventory.slots(labId);
+    }
+
+    // -------------------------------------------------------------------------
     // Lookups and shared rules
     // -------------------------------------------------------------------------
 

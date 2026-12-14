@@ -64,6 +64,8 @@ export interface SeedMachineSlot {
   id: string
   machineId: string
   slotName: string
+  /** The machine's lab, from GET /machine-slots. */
+  labId?: string | null
 }
 
 export type TurnoverExceptionType = 'FIRST_INSTALL' | 'DEFECTIVE_ON_ARRIVAL'
