@@ -3,6 +3,8 @@ package edu.cit.eduasset.common.pdf;
 import edu.cit.eduasset.common.PdfService;
 import edu.cit.eduasset.demand.requisition.PurchaseRequisitionPdfLayout;
 import edu.cit.eduasset.demand.requisition.PurchaseRequisitionService;
+import edu.cit.eduasset.units.QrLabelService;
+import java.util.List;
 import org.springframework.stereotype.Service;
 
 /**
@@ -18,11 +20,14 @@ class PdfServiceImpl implements PdfService {
 
     private final PurchaseRequisitionService requisitions;
     private final PurchaseRequisitionPdfLayout purchaseRequisitionLayout;
+    private final QrLabelService labels;
 
     PdfServiceImpl(PurchaseRequisitionService requisitions,
-                   PurchaseRequisitionPdfLayout purchaseRequisitionLayout) {
+                   PurchaseRequisitionPdfLayout purchaseRequisitionLayout,
+                   QrLabelService labels) {
         this.requisitions = requisitions;
         this.purchaseRequisitionLayout = purchaseRequisitionLayout;
+        this.labels = labels;
     }
 
     @Override
@@ -40,10 +45,7 @@ class PdfServiceImpl implements PdfService {
     }
 
     @Override
-    public byte[] labelSheet(String intakeId) {
-        throw new UnsupportedOperationException(
-                "Label sheet layout is Dev B's (GET /intake/{id}/labels). "
-                        + "Add an IntakeLabelPdfLayout in the intake module and call it from here; "
-                        + "PdfDoc.grid(columns, cellHeightPt, cells) lays out the 24-per-A4 sheet.");
+    public byte[] labelSheet(List<String> assetIds) {
+        return labels.sheet(assetIds);
     }
 }

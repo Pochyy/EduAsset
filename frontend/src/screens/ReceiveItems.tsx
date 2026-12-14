@@ -1,11 +1,10 @@
-import { useEffect, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
 import { Check, Printer, QrCode, Sparkles, Upload } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
-import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { errorMessage, get, openFile, post } from '../lib/api'
 import { usePageTitle } from '../lib/usePageTitle'
 import { cn } from '../lib/utils'
-import type { SeedItem, SeedLot, SeedUnit } from '../types'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -13,11 +12,47 @@ import { Field, Input, Select } from '../components/ui/Field'
 import { PageHeader } from '../components/ui/PageHeader'
 import { QrLabel } from '../components/QrLabel'
 
-const deliveryRecords = [
-  { id: 'DR-118', label: 'DR-118 · Nov 18 · Peripherals supplier' },
-  { id: 'DR-119', label: 'DR-119 · Nov 19 · Toner supplier' },
-  { id: 'PO-2026-0031', label: 'PO-2026-0031 · Nov 20 · Bulk consumables order' },
-]
+/** GET /deliveries (SDD; FR-3.07, FR-4.01). */
+interface DeliveryRecord {
+  deliveryRecordId: string
+  type: 'DR' | 'PO'
+  deliveredOn: string
+  supplier: string | null
+}
+
+/** POST /intake result (SDD Module 4). */
+interface IntakeResult {
+  intakeId: string
+  deliveryRecordId: string
+  itemId: string
+  itemName: string
+  recordedAs: 'UNITS' | 'LOT'
+  units: Array<{ assetId: string; qrPayload: string; serialNumber: string | null }>
+  lot: {
+    lotId: string
+    itemId: string
+    deliveryRecordId: string
+    qtyReceived: number
+    qtyOnHand: number
+    location: string
+    receivedAt: string
+  } | null
+}
+
+const deliveryLabel = (record: DeliveryRecord) =>
+  `${record.deliveryRecordId} · ${new Date(`${record.deliveredOn}T00:00:00`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })}${record.supplier ? ` · ${record.supplier}` : ''}`
+
+/** The screen's categories → the server's fixed list (FR-4.04). */
+const serverCategory = (label: string) =>
+  label === 'Durable · Peripheral'
+    ? 'DURABLE_PERIPHERAL'
+    : label.startsWith('Durable')
+      ? 'DURABLE'
+      : 'CONSUMABLE'
 
 const categories = [
   'Durable · Peripheral',
@@ -41,18 +76,59 @@ interface IntakePhoto {
   previewUrl: string | null
 }
 
-const slug = (value: string) =>
-  value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-
 export function ReceiveItems() {
   usePageTitle('Central · Receive Items')
-  const { data, dispatch } = useAppData()
-  const { user } = useAuth()
+  const { data, reload } = useAppData()
   const { showToast } = useToast()
+
+  // Delivery records come from the server; units may only enter through one (FR-3.07).
+  const [deliveries, setDeliveries] = useState<DeliveryRecord[] | null>(null)
+  const [deliveriesError, setDeliveriesError] = useState('')
+  const [newDeliveryOpen, setNewDeliveryOpen] = useState(false)
+  const [newDeliveryId, setNewDeliveryId] = useState('')
+  const [newDeliveryDate, setNewDeliveryDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [newDeliverySupplier, setNewDeliverySupplier] = useState('')
+  const [newDeliveryError, setNewDeliveryError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [intakeId, setIntakeId] = useState('')
+
+  const loadDeliveries = useCallback(async () => {
+    try {
+      setDeliveries(await get<DeliveryRecord[]>('/deliveries'))
+      setDeliveriesError('')
+    } catch (error) {
+      setDeliveriesError(errorMessage(error))
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadDeliveries()
+  }, [loadDeliveries])
+
+  async function addDelivery() {
+    const id = newDeliveryId.trim().toUpperCase()
+    if (!/^(DR|PO)-[A-Z0-9-]{1,28}$/.test(id)) {
+      setNewDeliveryError('Start with DR- or PO-, e.g. DR-120 or PO-2026-0032.')
+      return
+    }
+    try {
+      await post('/deliveries', {
+        deliveryRecordId: id,
+        deliveredOn: newDeliveryDate,
+        supplier: newDeliverySupplier.trim() || undefined,
+      })
+    } catch (error) {
+      setNewDeliveryError(errorMessage(error))
+      return
+    }
+    await loadDeliveries()
+    setDelivery(id)
+    setNewDeliveryOpen(false)
+    setNewDeliveryId('')
+    setNewDeliverySupplier('')
+    setNewDeliveryError('')
+    showToast('success', 'Delivery recorded', `${id} can now be received.`)
+  }
 
   const [step, setStep] = useState(1)
   const [delivery, setDelivery] = useState('')
@@ -70,8 +146,8 @@ export function ReceiveItems() {
   const [tried1, setTried1] = useState(false)
   const [tried2, setTried2] = useState(false)
   const [tried3, setTried3] = useState(false)
-  const [createdUnits, setCreatedUnits] = useState<SeedUnit[]>([])
-  const [createdLot, setCreatedLot] = useState<SeedLot | null>(null)
+  const [createdUnits, setCreatedUnits] = useState<IntakeResult['units']>([])
+  const [createdLot, setCreatedLot] = useState<IntakeResult['lot']>(null)
 
   const existingIntakeItem = data.items.find(
     (item) => item.name.toLowerCase() === name.trim().toLowerCase(),
@@ -160,28 +236,6 @@ export function ReceiveItems() {
     setTried3(false)
   }
 
-  function logAudit(
-    action: string,
-    entityType: string,
-    entityId: string,
-    detail: string,
-  ) {
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Property Custodian',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action,
-        entityType,
-        entityId,
-        detail,
-      },
-    })
-  }
-
   function manual() {
     setStep(3)
     setSource('manual')
@@ -192,7 +246,8 @@ export function ReceiveItems() {
     setTried3(false)
   }
 
-  function save() {
+  /** Saves through POST /intake (FR-4.05 to FR-4.08): units with asset IDs and QR codes, or one lot. */
+  async function save() {
     const number = Number(quantity)
     const valid =
       name.trim().length >= 2 &&
@@ -206,135 +261,53 @@ export function ReceiveItems() {
       return
     }
 
-    const prefix = category.includes('Toner')
-      ? 'TNR-WIL-2026-'
-      : category.includes('Paper')
-        ? 'BP-A4-'
-        : category.includes('Filament')
-          ? 'FIL-WIL-2026-'
-          : category.includes('Equipment')
-            ? 'WIL-EQ-'
-            : 'KB-'
-    const pad = prefix === 'KB-' || prefix === 'BP-A4-' ? 4 : 3
-    const existingNumbers = data.units
-      .filter((unit) => unit.assetId.startsWith(prefix))
-      .map((unit) => Number(unit.assetId.slice(prefix.length)))
-      .filter((value) => Number.isFinite(value))
-    const next = Math.max(0, ...existingNumbers) + 1
-    const itemName = name.trim()
-    const existingItem = existingIntakeItem
-    const resolvedName = existingItem?.name ?? itemName
-    const itemId = existingItem?.itemId ?? `ITM-${slug(itemName)}`
     const cost = Number(unitCost)
-    const replacementValue =
-      unitCost.trim() !== '' && Number.isFinite(cost) && cost > 0 ? cost : null
-    const durable = category.startsWith('Durable')
-
-    const item: SeedItem = {
-      itemId,
-      name: resolvedName,
-      category: durable ? 'DURABLE' : 'CONSUMABLE',
-      unit: intakeUnit,
-      leadTimeDays: 21,
-      safetyBufferDays: 7,
-      replacementValue: existingItem?.replacementValue ?? replacementValue,
-      unitCost: existingItem?.unitCost ?? effectiveUnitCost,
-      requireOneToOne: effectiveOneToOne,
-    }
-
-    if (isLot) {
-      if (!existingItem) dispatch({ type: 'item/add', item })
-      const lotPrefix = `LOT-${itemId}-${new Date().getFullYear()}-`
-      const lotNumbers = data.lots
-        .filter((lot) => lot.lotId.startsWith(lotPrefix))
-        .map((lot) => Number(lot.lotId.slice(lotPrefix.length)))
-        .filter((value) => Number.isFinite(value))
-      const nextLot = Math.max(0, ...lotNumbers) + 1
-      const lot: SeedLot = {
-        lotId: `${lotPrefix}${String(nextLot).padStart(3, '0')}`,
-        itemId,
+    let result: IntakeResult
+    setSaving(true)
+    try {
+      result = await post<IntakeResult>('/intake', {
         deliveryRecordId: delivery,
-        qtyReceived: number,
-        qtyOnHand: number,
+        itemId: existingIntakeItem?.itemId,
+        name: name.trim(),
+        category: serverCategory(category),
+        quantity: number,
         location,
-        receivedAt: new Date().toISOString().slice(0, 10),
-      }
-      dispatch({ type: 'lot/add', lot })
-      if (!data.forecast.some((row) => row.lotItemId === itemId)) {
-        dispatch({
-          type: 'forecast/add',
-          row: {
-            id: `lot-${itemId.toLowerCase()}`,
-            itemId,
-            name: resolvedName,
-            code: itemId,
-            stock: number,
-            issues14: 0,
-            issues42: 0,
-            lastTermIssues: null,
-            lead: 21,
-            buffer: 7,
-            prNumber: '',
-            lotItemId: itemId,
-          },
-        })
-      }
-      logAudit(
-        'LOT_RECEIVED',
-        'LOT',
-        lot.lotId,
-        `${number} ${intakeUnit}${number === 1 ? '' : 's'} of ${resolvedName} received from ${delivery}; recorded as one lot with no per-unit QR codes.`,
-      )
-      setCreatedLot(lot)
-      setCreatedUnits([])
-      setStep(4)
-      showToast(
-        'success',
-        `${number} ${intakeUnit} lot ready`,
-        'One lot record created; no per-unit QR codes are generated for this item.',
-      )
-      return
-    }
-
-    if (existingItem && existingItem.requireOneToOne !== effectiveOneToOne) {
-      dispatch({
-        type: 'item/patch',
-        id: existingItem.itemId,
-        patch: { requireOneToOne: effectiveOneToOne },
+        unit: intakeUnit,
+        unitCost: unitCost.trim() !== '' && Number.isFinite(cost) && cost >= 0 ? cost : undefined,
+        requireOneToOne: effectiveOneToOne,
+        confirmed: true,
+        suggestedName: source === 'ai' ? suggestion.name : undefined,
+        suggestedCategory: source === 'ai' ? serverCategory(suggestion.category) : undefined,
       })
+    } catch (error) {
+      showToast('error', 'Not saved', errorMessage(error))
+      return
+    } finally {
+      setSaving(false)
     }
-    const units: SeedUnit[] = Array.from({ length: number }, (_, index) => ({
-      assetId: `${prefix}${String(next + index).padStart(pad, '0')}`,
-      itemId,
-      itemName: resolvedName,
-      category: durable ? 'DURABLE' : 'CONSUMABLE',
-      location,
-      inventoryStatus: 'IN_STOCK',
-      healthState: durable ? 'OPERATIONAL' : 'NOT_APPLICABLE',
-      deliveryRecordId: delivery,
-      deliveryDate: new Date().toISOString().slice(0, 10),
-      serialNumber: null,
-      issuedEver: false,
-      linkedMachineId: null,
-      pendingDisbursement: false,
-    }))
 
-    if (!existingItem) dispatch({ type: 'item/add', item })
-    dispatch({ type: 'units/add', units })
-    logAudit(
-      'INTAKE_RECEIVED',
-      'DELIVERY',
-      delivery,
-      `${number} unit record${number === 1 ? '' : 's'} of ${resolvedName} created from ${delivery}; asset IDs ${units[0].assetId} to ${units[units.length - 1].assetId}.`,
-    )
-    setCreatedLot(null)
-    setCreatedUnits(units)
+    setIntakeId(result.intakeId)
+    setCreatedUnits(result.units)
+    setCreatedLot(result.lot)
     setStep(4)
+    void reload()
     showToast(
       'success',
-      `${number} unit record${number === 1 ? '' : 's'} ready`,
-      'Asset IDs and QR codes generated in the in-memory prototype store.',
+      result.lot
+        ? `${result.lot.qtyReceived} ${intakeUnit} lot saved`
+        : `${result.units.length} unit record${result.units.length === 1 ? '' : 's'} saved`,
+      result.lot
+        ? `Lot ${result.lot.lotId} recorded; no per-unit QR codes for this item.`
+        : `${result.units[0].assetId} to ${result.units[result.units.length - 1].assetId}, linked to ${result.deliveryRecordId}.`,
     )
+  }
+
+  async function printLabels() {
+    try {
+      await openFile('POST', '/qr-sheets', { assetIds: createdUnits.map((unit) => unit.assetId) })
+    } catch (error) {
+      showToast('error', 'Labels not printed', errorMessage(error))
+    }
   }
 
   function reset() {
@@ -355,6 +328,7 @@ export function ReceiveItems() {
     setTried3(false)
     setCreatedUnits([])
     setCreatedLot(null)
+    setIntakeId('')
   }
 
   return (
@@ -432,14 +406,73 @@ export function ReceiveItems() {
               aria-invalid={Boolean(deliveryError)}
               className={cn(deliveryError && 'border-danger')}
             >
-              <option value="">Select a delivery record…</option>
-              {deliveryRecords.map((record) => (
-                <option key={record.id} value={record.id}>
-                  {record.label}
+              <option value="">
+                {deliveries === null ? 'Loading delivery records…' : 'Select a delivery record…'}
+              </option>
+              {(deliveries ?? []).map((record) => (
+                <option key={record.deliveryRecordId} value={record.deliveryRecordId}>
+                  {deliveryLabel(record)}
                 </option>
               ))}
             </Select>
           </Field>
+          {deliveriesError ? (
+            <span role="alert" className="text-xs font-medium text-danger">
+              Could not load delivery records: {deliveriesError}
+            </span>
+          ) : null}
+
+          {newDeliveryOpen ? (
+            <div className="flex flex-col gap-3 rounded-control border border-line bg-paper p-4">
+              <strong className="text-[13px] text-ink">Record a new delivery receipt or purchase order</strong>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="DR / PO number" htmlFor="new-delivery-id" error={newDeliveryError || undefined}>
+                  <Input
+                    id="new-delivery-id"
+                    value={newDeliveryId}
+                    onChange={(event) => {
+                      setNewDeliveryId(event.target.value)
+                      setNewDeliveryError('')
+                    }}
+                    placeholder="e.g. DR-120"
+                    className="font-mono"
+                  />
+                </Field>
+                <Field label="Delivered on" htmlFor="new-delivery-date">
+                  <Input
+                    id="new-delivery-date"
+                    type="date"
+                    value={newDeliveryDate}
+                    onChange={(event) => setNewDeliveryDate(event.target.value)}
+                  />
+                </Field>
+                <Field label="Supplier (optional)" htmlFor="new-delivery-supplier">
+                  <Input
+                    id="new-delivery-supplier"
+                    value={newDeliverySupplier}
+                    onChange={(event) => setNewDeliverySupplier(event.target.value)}
+                  />
+                </Field>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button variant="ghost" onClick={() => setNewDeliveryOpen(false)}>
+                  Cancel
+                </Button>
+                <Button variant="secondary" onClick={() => void addDelivery()}>
+                  Add delivery record
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setNewDeliveryOpen(true)}
+              className="min-h-11 self-start rounded-control px-1 text-xs font-semibold text-rust underline underline-offset-2 transition-colors hover:text-amber-press"
+            >
+              The delivery is not listed? Record a new DR or PO
+            </button>
+          )}
+
           <div className="flex justify-end">
             <Button
               onClick={() => {
@@ -780,7 +813,9 @@ export function ReceiveItems() {
               <Button type="button" variant="ghost" onClick={() => setStep(2)}>
                 Back
               </Button>
-              <Button type="submit">Confirm &amp; save</Button>
+              <Button type="submit" disabled={saving}>
+                {saving ? 'Saving…' : 'Confirm & save'}
+              </Button>
             </div>
           </form>
         </Card>
@@ -796,7 +831,7 @@ export function ReceiveItems() {
                   ? `${createdLot.qtyReceived} ${intakeUnit}${createdLot.qtyReceived === 1 ? '' : 's'} in one lot ready.`
                   : `${createdUnits.length} unit record${createdUnits.length === 1 ? '' : 's'} ready.`}
               </strong>{' '}
-              {name} · {category} · {delivery}. Created in the in-memory store for this prototype.
+              {name} · {category} · {delivery}. Saved as intake {intakeId}.
             </span>
           </div>
 
@@ -809,9 +844,9 @@ export function ReceiveItems() {
                 Receive more items
               </Button>
               {createdLot ? null : (
-                <Button onClick={() => window.print()}>
+                <Button onClick={() => void printLabels()}>
                   <Printer className="h-4 w-4" aria-hidden="true" />
-                  Print all labels
+                  Print all labels (PDF)
                 </Button>
               )}
             </div>
@@ -859,9 +894,7 @@ export function ReceiveItems() {
                   >
                     <QrLabel assetId={unit.assetId} className="h-24 w-24 text-ink" />
                     <strong className="font-mono text-[13px] font-bold">{unit.assetId}</strong>
-                    <span className="text-[11px] text-muted">
-                      IN_STOCK · {unit.deliveryRecordId}
-                    </span>
+                    <span className="text-[11px] text-muted">IN_STOCK · {delivery}</span>
                   </div>
                 ))}
               </div>

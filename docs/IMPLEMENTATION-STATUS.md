@@ -82,13 +82,13 @@ NFR targets are unchanged.
 
 | Req ID | Requirement (short) | SDD ref | Backend status + file | Frontend status + file | What's missing | Related TC |
 |---|---|---|---|---|---|---|
-| FR-3.01 | One record with a unique asset ID per durable / 1-to-1 unit | CD 5/A4 | Partial: units exist (seed) and `id_counters` exists, but no endpoint creates a unit | Partial: `FE screens/ReceiveItems.tsx` generates IDs locally | Intake save (`POST /intake`) | TC-10 |
+| FR-3.01 | One record with a unique asset ID per durable / 1-to-1 unit | CD 5/A4 | Done (group 4): `POST /intake` creates one IN_STOCK unit per quantity, IDs continuing the item pattern (`BE intake/IntakeService`) | Done (group 4): `ReceiveItems.tsx` saves through it | — | TC-10 |
 | FR-3.02 | Serial number optional | CD 5/A4 | Done: `PATCH /units/{id}` `serialNumber` | Done: `MasterLedger.tsx` | — | TC-10 |
 | FR-3.03 | QR encodes only the asset ID or item URL | CD 5/A4 | Done: `qrPayload = /items/{id}` | Done | — | TC-10 |
-| FR-3.04 | Printable labels, "print all" sheet, reprint | CD 5/A4; SDD `GET /units/{assetId}/qr`, `POST /qr-sheets` (PDF) | Partial: `POST /units/{id}/reprint-qr` returns label data and records the reprint; no PDF label or sheet endpoint | Partial: the single label prints from the browser; the "print all" sheet is local in `ReceiveItems.tsx` | Server label PDF (`GET /units/{id}/qr`) and sheet PDF (`POST /qr-sheets`) | TC-10 |
+| FR-3.04 | Printable labels, "print all" sheet, reprint | CD 5/A4; SDD `GET /units/{assetId}/qr`, `POST /qr-sheets` | Done (group 4): label PDFs, 24 per A4 (`BE units/QrLabelPdfLayout`, `QrSheetController`, ZXing); reprint recorded by `POST /units/{id}/reprint-qr` | Done (group 4): Receive Items "Print all labels (PDF)"; Master Ledger reprint opens the label PDF | — | TC-10 |
 | FR-3.05 | Read QR codes through the webcam | CD 5/A4 | n/a | Done: `FE components/QrScannerDialog.tsx` (uses `jsqr`; the matrix names `html5-qrcode`) | Only the library differs from the matrix | TC-10 |
 | FR-3.06 | Master ledger with status and health | CD 5/A4 | Done: `GET /units`, `GET /units/{id}` | Done: `MasterLedger.tsx` | — | TC-10 |
-| FR-3.07 | Units enter only through a delivery record | CD 5/A4 | **Missing**: no `GET /deliveries` (SDD) or `/delivery-records` (contract), no `POST /intake`; the `delivery_records` table exists | Local: `ReceiveItems.tsx` requires a DR/PO (from the seed file) | Delivery-record and intake endpoints | TC-11, TC-12 |
+| FR-3.07 | Units enter only through a delivery record | CD 5/A4 | Done (group 4): `GET/POST /deliveries` (`BE intake/DeliveryService`); `POST /intake` requires an existing DR/PO (404 otherwise) | Done (group 4): Receive Items lists the server's records and can record a new DR/PO | — | TC-11, TC-12 |
 | FR-3.08 | Inventory status machine incl. IN_STOCK → RETIRED (v1.0); reject invalid transitions | State 4 | Done (groups 2–3): IN_STOCK → RETIRED added; `PUT /units/{assetId}/status` (`BE units/UnitStatusChangeService`) saves a ledger change through `UnitStatusService` (409 on an invalid move) | Done (group 3): `MasterLedger.tsx` saves through the endpoint with a required reason | — | TC-11, TC-12 |
 | FR-3.09 | Health state; CONDEMNED_BER sets RETIRED | State 4 | Partial: health changes saved through `PUT /units/{assetId}/status` (group 3); CONDEMNED_BER only via `condemn()`, reachable once the condemnation decision exists | Partial: no health control on screen yet (the ledger changes inventory status) | Condemnation decision (group 7) | TC-11, TC-12 |
 | FR-3.10 | Lab reports a defect/jam/broken item with photo | CD 5/A4 | Done: `BE maintenance/IncidentService` (`POST /incidents`, Supabase Storage) | Done: `FE screens/LabReportIncident.tsx` | — | TC-11, TC-12 |
@@ -110,20 +110,20 @@ NFR targets are unchanged.
 | FR-3.25 | Flag duplicate replacement, retired re-scan, older "new" unit, unusual location rate | CD 5/A4 | Partial: LOCATION_RATE (nightly `BE integrity/IntegrityCheckService`) and RETIRED_RESCAN (reconciliation only) are raised. DUPLICATE_REPLACEMENT and UNIT_AGE are never raised. | Done: `AuditQueue.tsx` shows all types | Raise DUPLICATE_REPLACEMENT and UNIT_AGE (needs replacements) | TC-10, TC-17, TC-18 |
 | FR-3.26 | Scheduled reconciliation scans; flag missing/unexpected | CD 5/A4 | Done: `BE recon/ReconciliationService` (`/reconciliation-sessions`, frequency ONCE/WEEKLY/MONTHLY) | Done: `FE screens/Reconciliation.tsx` | Endpoint names differ from the SDD (`/reconciliations`) | TC-10, TC-17, TC-18 |
 | FR-3.27 | Dormant flag; "recorded use" = issuance, turnover, incident, work order or QR scan (v1.0) | CD 5/A4 | Done (group 2): `integrity/IntegrityCheckService` also counts reconciliation (QR) scans | Done: `AuditQueue.tsx` Dormant tab | — | TC-10, TC-17, TC-18 |
-| FR-3.28 | Low-value consumables as lots, issued by quantity | CD 5/A4; SDD `POST /issuances` | **Missing**: no lot list or issue endpoint; table `consumable_lots` exists | Local: lots from the seed file in `LabInventory.tsx`; lot creation local in `ReceiveItems.tsx` | Lot list, `POST /issuances` and the lot branch of intake | TC-10, TC-17, TC-18 |
+| FR-3.28 | Low-value consumables as lots, issued by quantity | CD 5/A4; SDD `POST /issuances` | Partial: lots are created by intake (group 4); no lot list or issue endpoint yet | Local: lots tab and issue still use the seed file | Lot list and `POST /issuances` (group 5) | TC-10, TC-17, TC-18 |
 
 ### Module 4: AI-assisted intake
 
 | Req ID | Requirement (short) | SDD ref | Backend status + file | Frontend status + file | What's missing | Related TC |
 |---|---|---|---|---|---|---|
-| FR-4.01 | Receive form requires a DR or PO | CD 5/A5 | **Missing**: no `GET /deliveries` | Local: `ReceiveItems.tsx` (DR/PO list from the seed file) | Deliveries endpoint | TC-19, TC-20, TC-21 |
+| FR-4.01 | Receive form requires a DR or PO | CD 5/A5 | Done (group 4): `GET /deliveries` | Done (group 4): `ReceiveItems.tsx` step 1 | — | TC-19, TC-20, TC-21 |
 | FR-4.02 | One item type per photo | SD 9 | **Missing**: no `POST /intake/suggest` | Local: "Use sample photo" | Suggest endpoint | TC-19, TC-20, TC-21 |
 | FR-4.03 | Photo sent from the back end; key never reaches the client | SD 9 | **Missing**: no `intake/` package or `VisionAiClient`. The key exists in `backend/.env` (`VISION_AI_API_KEY`) and works. | Simulated (hard-coded suggestion) | AI gateway | TC-19, TC-20, TC-21 |
 | FR-4.04 | AI returns only name plus category from a fixed list (JSON) | SD 9 | **Missing** | Simulated | Category whitelist mapping | TC-19, TC-20, TC-21 |
-| FR-4.05 | Pre-fill the form; staff can edit | SD 9 | **Missing** | Local, works | Wire to the suggest endpoint | TC-19, TC-20, TC-21 |
-| FR-4.06 | Staff type the quantity; never AI-derived | SD 9 | **Missing** | Local, works | Server-side validation in `POST /intake` | TC-19, TC-20, TC-21 |
-| FR-4.07 | Explicit confirmation before saving | SD 9 | **Missing** | Local, works | — | TC-19, TC-20, TC-21 |
-| FR-4.08 | Save: one IN_STOCK record per unit with QR sheet, or one lot for a lot-tracked item (v1.0) | SD 9 | **Missing**: no `POST /intake` | Local | `POST /intake` with both branches | TC-19, TC-20, TC-21 |
+| FR-4.05 | Pre-fill the form; staff can edit | SD 9 | Done for saving (group 4); the pre-fill comes from the AI in group 6 | Done: editable form; suggestion still simulated until group 6 | Real AI suggestion (group 6) | TC-19, TC-20, TC-21 |
+| FR-4.06 | Staff type the quantity; never AI-derived | SD 9 | Done (group 4): `POST /intake` requires a typed quantity 1–500 | Done | — | TC-19, TC-20, TC-21 |
+| FR-4.07 | Explicit confirmation before saving | SD 9 | Done (group 4): `confirmed` must be true | Done: confirmation checkbox | — | TC-19, TC-20, TC-21 |
+| FR-4.08 | Save: one IN_STOCK record per unit with QR sheet, or one lot for a lot-tracked item (v1.0) | SD 9 | Done (group 4): both branches of `POST /intake`; QR sheet via `POST /qr-sheets` | Done (group 4) | — | TC-19, TC-20, TC-21 |
 | FR-4.09 | Manual form when the AI fails, is wrong, offline, or the monthly AI cap is reached (v1.0) | SD 9; SDD `ai_monthly_cap` policy, `503 AI_CAP_REACHED` | **Missing**: no AI_UNAVAILABLE / AI_CAP_REACHED path; no `ai_monthly_cap` in `policy_settings` | Partial: the manual form works but saves locally; no cap setting in `PolicySettingsDialog.tsx` | `ai_monthly_cap` (migration + policy + settings screen), spend tracking, 503 paths, manual save through `POST /intake` | TC-19, TC-20, TC-21 |
 | FR-4.10 | AI never counts units, reads serials or judges newness | CD 5/A5 | **Missing** (enforce by prompt and by ignoring extra fields) | Simulated | Part of the AI gateway | TC-19, TC-20, TC-21 |
 
@@ -143,7 +143,7 @@ NFR targets are unchanged.
 | NFR-S3 | Audit log uneditable | §4.4 | Partial: triggers in V1 block UPDATE/DELETE/TRUNCATE | — | The SDD's INSERT/SELECT-only grant for the `eduasset_app` role is absent (no GRANT in migrations) | TC-21, TC-22, TC-23 |
 | NFR-S4 | AI key on the back end only | §6.3, §7.3 | Key stored in `backend/.env` (git-ignored, never committed); no client yet | No key in `frontend/` (checked) | AI gateway reading it from the environment | TC-21, TC-22, TC-23 |
 | NFR-S5 | HTTPS; salted password hashes | §7.1, §7.3 | Partial: BCrypt via `PasswordEncoder` (`BE auth/AuthService`) | — | HTTPS (hosting; runs locally on http) | TC-21, TC-22, TC-23 |
-| NFR-R1 | Manual intake always available | SD 9, §5.4 | Missing | Local manual form | Manual path of `POST /intake` | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+| NFR-R1 | Manual intake always available | SD 9, §5.4 | Done (group 4): manual registration saves through `POST /intake`, which does not depend on the AI | Done: "Register manually" path | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
 | NFR-R2 | Record-to-physical match rate; every status change audited | §5.3, §7.2 | Done: reconciliation and audited status changes | Done: match-rate table in `Reconciliation.tsx` | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
 | NFR-R3 | Status rules enforced on the server (409) | State 4, §4.3 | Done: `UnitStatusServiceImpl` | — | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
 | NFR-R4 | Nightly pg_dump, 30-day retention, monthly restore test | §7.3 | **Missing**: no backup job or script | — | Scheduled `pg_dump` job plus restore procedure | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |

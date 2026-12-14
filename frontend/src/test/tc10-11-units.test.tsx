@@ -40,8 +40,13 @@ async function unitIn(status: string, filter: (unit: UnitRow) => boolean = () =>
   return unit
 }
 
+// Tests that change the real database for good (intake adds units and lots; RETIRED is final, and an
+// IN_STOCK unit put into use stops being a replacement candidate) run only when asked:
+// E2E_DESTRUCTIVE=1 npm test.
+const destructive = Boolean(import.meta.env.E2E_DESTRUCTIVE)
+
 describe('TC-10 unit identity, QR labels and lot records', () => {
-  it('receiving 5 keyboards from DR-118 creates 5 IN_STOCK units, each with its own asset ID and QR label', async () => {
+  it.skipIf(!destructive)('receiving 5 keyboards from DR-118 creates 5 IN_STOCK units, each with its own asset ID and QR label', async () => {
     const { user } = await renderApp('/central/receive')
     await receiveManually(user, { delivery: 'DR-118', name: 'Keyboard (USB)', category: 'Durable · Peripheral', quantity: '5' })
 
@@ -51,9 +56,13 @@ describe('TC-10 unit identity, QR labels and lot records', () => {
     const ids = [...labels].map((label) => label.querySelector('strong')!.textContent!)
     expect(new Set(ids).size).toBe(5)
     ids.forEach((id) => expect(id).toMatch(/^KB-\d{4}$/))
-    // The new IDs continue after the keyboards the server already has.
-    const existing = new Set((await readAll<UnitRow>('custodian', '/units')).map((unit) => unit.assetId))
-    ids.forEach((id) => expect(existing.has(id)).toBe(false))
+    // The server saved them: IN_STOCK and linked to DR-118 (FR-3.07, FR-4.08).
+    const saved = (await readAll<UnitRow>('custodian', '/units')).filter((unit) => ids.includes(unit.assetId))
+    expect(saved).toHaveLength(5)
+    saved.forEach((unit) => {
+      expect(unit.inventoryStatus).toBe('IN_STOCK')
+      expect(unit.deliveryRecordId).toBe('DR-118')
+    })
     labels.forEach((label) => {
       expect(label.querySelector('svg, canvas, img')).not.toBeNull()
       expect(label).toHaveTextContent('IN_STOCK · DR-118')
@@ -65,7 +74,7 @@ describe('TC-10 unit identity, QR labels and lot records', () => {
     expect(within(panel).getByText(/^in[ _]stock$/i, { selector: 'dd' })).toBeInTheDocument()
   })
 
-  it('10 reams of bond paper are recorded as one lot with 10 on hand and no QR codes', async () => {
+  it.skipIf(!destructive)('10 reams of bond paper are recorded as one lot with 10 on hand and no QR codes', async () => {
     const { user } = await renderApp('/central/receive')
     await receiveManually(user, { delivery: 'PO-2026-0031', name: 'Bond paper A4 (ream)', category: 'Consumable · Paper', quantity: '10' })
 
@@ -108,10 +117,11 @@ describe('TC-10 unit identity, QR labels and lot records', () => {
     expect(onHand()).toBe(before - 3)
   })
 
-  it('reprinting a QR label is recorded by the server and prints the asset ID under the code; the code holds no status', async () => {
+  it('reprinting a QR label opens the server label PDF and is recorded; the code holds no status', async () => {
     const unit = await unitIn('IN_STOCK')
     const { user, backend } = await renderApp('/central/ledger')
-    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    const tab = { location: { href: '' }, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
 
     const panel = await openUnit(user, unit.assetId)
     const label = panel.querySelector('.ea-single-label')!
@@ -121,7 +131,8 @@ describe('TC-10 unit identity, QR labels and lot records', () => {
     expect(label.textContent).not.toMatch(/IN_STOCK|IN_USE/)
 
     await user.click(within(panel).getByRole('button', { name: /reprint qr label/i }))
-    await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(tab.location.href).toMatch(/^blob:/))
+    expect(backend.callsTo('GET', `/units/${unit.assetId}/qr`)[0].status).toBe(200)
     const [reprint] = backend.callsTo('POST', `/units/${unit.assetId}/reprint-qr`)
     expect(reprint.status).toBe(200)
     expect(reprint.response).toMatchObject({ assetId: unit.assetId })
@@ -129,10 +140,6 @@ describe('TC-10 unit identity, QR labels and lot records', () => {
 })
 
 describe('TC-11 status state machine and delivery-linked entry', () => {
-  // An allowed change is saved for good in the real database (RETIRED is final, and an IN_STOCK unit
-  // put into use stops being a replacement candidate). Those two tests run only when asked:
-  // E2E_DESTRUCTIVE=1 npm test.
-  const destructive = Boolean(import.meta.env.E2E_DESTRUCTIVE)
   const REASON = 'Checked on site by the Property Office during the UI test.'
 
   async function tryStatus(user: UserEvent, assetId: string, next: string, reason = REASON) {

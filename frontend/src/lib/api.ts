@@ -116,15 +116,20 @@ export async function getAllPages<T>(path: string): Promise<T[]> {
 }
 
 /** Calls an endpoint that returns a file (e.g. a PDF) and opens it in a new tab. */
-export async function openFile(method: string, path: string): Promise<void> {
+export async function openFile(method: string, path: string, body?: Record<string, unknown>): Promise<void> {
   const headers: Record<string, string> = {}
   const token = tokenStore.get()
   if (token) headers.Authorization = `Bearer ${token}`
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
   // Open the tab before the await so the popup blocker treats it as user-initiated.
   const tab = window.open('', '_blank')
   let response: Response
   try {
-    response = await fetch(`${API_BASE}${path}`, { method, headers })
+    response = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
   } catch {
     tab?.close()
     throw new ApiError(0, 'NETWORK', `Cannot reach the EduAsset server at ${API_BASE}.`)

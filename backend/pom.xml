@@ -95,6 +95,13 @@
             <version>${openpdf.version}</version>
         </dependency>
 
+        <!-- QR codes on the label PDFs (FR-3.03, FR-3.04); OpenPDF has no QR encoder. -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>3.5.3</version>
+        </dependency>
+
         <!-- Tests -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

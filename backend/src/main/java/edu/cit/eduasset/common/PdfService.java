@@ -24,10 +24,11 @@ public interface PdfService {
     byte[] condemnationForm(String condemnationId);
 
     /**
-     * Renders a 24-per-A4-page QR label sheet for the given intake session.
+     * Renders a 24-per-A4-page QR label sheet for the given units, in that order (FR-3.04,
+     * SDD {@code POST /qr-sheets}). A lot intake has no per-unit QR codes and never calls this.
      *
-     * @param intakeId the intake session ID
-     * @return raw PDF bytes, or empty array for a lot intake (no per-unit QR codes)
+     * @param assetIds the units to label
+     * @return raw PDF bytes
      */
-    byte[] labelSheet(String intakeId);
+    byte[] labelSheet(java.util.List<String> assetIds);
 }

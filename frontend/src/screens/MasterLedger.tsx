@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { formatShortDate, healthStatus, inventoryStatus, itemNameOf, slotNameFor } from '../lib/lab'
 import { qrPayload } from '../lib/qr'
-import { errorMessage, get, patch, post, put } from '../lib/api'
+import { errorMessage, get, openFile, patch, post, put } from '../lib/api'
 import { usePageTitle } from '../lib/usePageTitle'
 import { cn } from '../lib/utils'
 import type { SeedUnit } from '../types'
@@ -257,16 +257,26 @@ export function MasterLedger() {
     showToast('success', 'Status changed', `${assetId} is now ${to}. Saved with your reason.`)
   }
 
+  /**
+   * Opens the server's label PDF (GET /units/{assetId}/qr) and records the reprint
+   * (POST .../reprint-qr) in the unit's history. The PDF tab opens straight from the click so the
+   * browser does not block it; the record is written alongside.
+   */
   async function reprintLabel() {
     if (!openUnit) return
+    const assetId = encodeURIComponent(openUnit.assetId)
+    const opening = openFile('GET', `/units/${assetId}/qr`)
     try {
-      // Records the reprint in the unit's audit history before printing.
-      await post(`/units/${encodeURIComponent(openUnit.assetId)}/reprint-qr`)
+      await post(`/units/${assetId}/reprint-qr`)
       void loadHistory(openUnit.assetId)
     } catch (error) {
       showToast('warning', 'Reprint not recorded', errorMessage(error))
     }
-    window.print()
+    try {
+      await opening
+    } catch (error) {
+      showToast('error', 'Label not opened', errorMessage(error))
+    }
   }
 
   function clearFilters() {

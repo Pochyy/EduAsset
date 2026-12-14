@@ -452,6 +452,25 @@ replacement, dormant, variance, reconciliation.
 
 ## 8. Module 4 — AI-assisted intake
 
+> **As built (SDD v1.0 names).** Intake follows the SDD's endpoints rather than the session-based
+> paths further down this section, which are kept for reference:
+>
+> - `GET /deliveries?type=DR|PO` — delivery records, newest first. `POST /deliveries`
+>   `{ "deliveryRecordId": "DR-120", "deliveredOn": "2026-12-01", "supplier": "…" }` records a new DR or PO
+>   (`201`; `409` if it exists; the ID must start with `DR-` or `PO-`; no future dates). Custodian only.
+> - `POST /intake` — saves a confirmed intake in one call: `{ deliveryRecordId, itemId?, name, category,
+>   quantity, location?, unit?, unitCost?, requireOneToOne?, serials?, confirmed: true, suggestedName?,
+>   suggestedCategory? }`. `confirmed` must be `true` (FR-4.07); `quantity` 1–500 typed by staff. The item is
+>   found by `itemId`, then by name, or created. A consumable that is not 1-to-1 with a unit cost at or
+>   below `policy.lotUnitCostCutoff` becomes one lot (`recordedAs: "LOT"`, `lot` filled, no QR codes);
+>   anything else becomes `IN_STOCK` units whose IDs continue the item's pattern (`KB-0154` → `KB-0155`;
+>   a new item starts at `<CODE>-0001`) (`recordedAs: "UNITS"`, `units[]` with `assetId` and `qrPayload`).
+>   `201`; unknown delivery or item `404`. Custodian only.
+> - `POST /intake/suggest` (multipart image) — the AI suggestion; see the AI gateway.
+> - `GET /units/{assetId}/qr` — one label as a PDF. `POST /qr-sheets` `{ "assetIds": ["KB-0155", …] }` — a
+>   24-per-A4 label sheet PDF (1–500 IDs; unknown ID `404`). Each label is the QR code
+>   (`/items/{assetId}`, never status) with the asset ID under it. Custodian only.
+
 ### `GET /delivery-records?type=DR|PO`
 Returns `DR-118`, `DR-119`, `PO-2026-0031` etc. A unit may only enter through one of these (FR-3.07/4.01).
 
