@@ -5,7 +5,6 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { formatShortDate } from '../lib/lab'
 import { ApiError, api, errorMessage, get, post, verifyCredentials } from '../lib/api'
-import { seed } from '../data/seed'
 import { usePageTitle } from '../lib/usePageTitle'
 import { cn } from '../lib/utils'
 import { Badge } from '../components/ui/Badge'
@@ -45,8 +44,11 @@ interface Rejection {
   reason: string
 }
 
-/** Accounts that may confirm a replacement (SECOND_APPROVER, API-CONTRACT section 1). */
-const secondApprovers = seed.users.filter((entry) => entry.role === 'SECOND_APPROVER')
+/** GET /users?role=SECOND_APPROVER: the active accounts that may confirm a replacement (FR-3.23). */
+interface Approver {
+  id: string
+  name: string
+}
 
 const isOpen = (entry: ReplacementDto) => entry.status !== 'COMPLETED' && entry.status !== 'REJECTED'
 
@@ -73,6 +75,8 @@ export function VerifiedReplacement() {
   const [serverRules, setServerRules] = useState<string[]>([])
   const [oldPhoto, setOldPhoto] = useState<PhotoValue | null>(null)
   const [newPhoto, setNewPhoto] = useState<PhotoValue | null>(null)
+  const [secondApprovers, setSecondApprovers] = useState<Approver[]>([])
+  const [approversError, setApproversError] = useState('')
   const [approverId, setApproverId] = useState('')
   const [approverPassword, setApproverPassword] = useState('')
   const [approverError, setApproverError] = useState('')
@@ -97,6 +101,21 @@ export function VerifiedReplacement() {
   useEffect(() => {
     void loadRequests()
   }, [loadRequests])
+
+  useEffect(() => {
+    if (!isCustodian) return
+    let live = true
+    get<Approver[]>('/users?role=SECOND_APPROVER')
+      .then((list) => {
+        if (!live) return
+        setSecondApprovers(list)
+        setApproversError('')
+      })
+      .catch((error) => live && setApproversError(errorMessage(error)))
+    return () => {
+      live = false
+    }
+  }, [isCustodian])
 
   // The open request first (newest first from the server), otherwise the latest one.
   const replacement =
@@ -374,15 +393,15 @@ export function VerifiedReplacement() {
 
   /** Two-person rule at the custodian's screen: the approver signs in here to confirm. */
   async function confirmWithApproverPassword() {
-    const named = secondApprovers.find((entry) => entry.id === replacement!.secondApproverId)
-    if (!named) return
+    const namedId = replacement!.secondApproverId
+    if (!namedId) return
     if (!approverPassword) {
       setApproverError(`${approver} must enter their password to confirm.`)
       return
     }
     setBusy(true)
     try {
-      const verified = await verifyCredentials(named.email, approverPassword, 'CENTRAL')
+      const verified = await verifyCredentials(namedId, approverPassword, 'CENTRAL')
       if (verified.id === user?.id) {
         setApproverError('The second approver must be a different person from the one who submitted.')
         return
@@ -726,12 +745,14 @@ export function VerifiedReplacement() {
               <option value="">Select inventory staff…</option>
               {approverChoices.map((entry) => (
                 <option key={entry.id} value={entry.id}>
-                  {entry.name} · {entry.email}
+                  {entry.name}
                 </option>
               ))}
             </Select>
             <span className="text-xs leading-relaxed text-muted">
-              Must be a different person. They confirm by entering their own password.
+              {approversError
+                ? `Could not load the approvers: ${approversError}`
+                : 'Must be a different person. They confirm by entering their own password.'}
             </span>
           </div>
 

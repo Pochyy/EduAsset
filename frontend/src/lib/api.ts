@@ -165,12 +165,12 @@ export interface VerifiedUser {
 }
 
 /**
- * Checks another person's email and password against POST /auth/login without touching the
+ * Checks another person's user ID and password against POST /auth/login without touching the
  * signed-in session: no token is stored and a wrong password does not sign the current user out.
  * Used for the two-person rule, where the second approver confirms at the custodian's screen.
  */
 export async function verifyCredentials(
-  email: string,
+  userId: string,
   password: string,
   portal: 'CENTRAL' | 'LAB',
 ): Promise<VerifiedUser> {
@@ -179,7 +179,7 @@ export async function verifyCredentials(
     response = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, portal }),
+      body: JSON.stringify({ userId, password, portal }),
     })
   } catch {
     throw new ApiError(0, 'NETWORK', `Cannot reach the EduAsset server at ${API_BASE}.`)

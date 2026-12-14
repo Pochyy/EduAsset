@@ -56,7 +56,11 @@ async function prepare(user: UserEvent, newId: string, { photos = true, approver
     await user.upload(screen.getByLabelText(/upload photo/i, { selector: '#replacement-old-photo' }), photo('old.jpg'))
     await user.upload(screen.getByLabelText(/upload photo/i, { selector: '#replacement-new-photo' }), photo('new.jpg'))
   }
-  if (approver) await user.selectOptions(screen.getByLabelText(/second approver/i), 'usr_02')
+  if (approver) {
+    const picker = screen.getByLabelText(/second approver/i)
+    await within(picker).findByRole('option', { name: 'Inventory Staff A' })
+    await user.selectOptions(picker, 'usr_02')
+  }
 }
 
 describe('TC-15 verified replacement: valid case', () => {
@@ -125,7 +129,7 @@ describe('TC-15 verified replacement: valid case', () => {
     await user.click(screen.getByRole('button', { name: /confirm as inventory staff a/i }))
     await waitFor(() => expect(backend.callsTo('POST', /\/confirm$/)[0]?.status).toBe(200))
     const [login] = backend.callsTo('POST', '/auth/login').slice(-1)
-    expect(login.body).toMatchObject({ email: 'inventory.staff@cit.edu', portal: 'CENTRAL' })
+    expect(login.body).toMatchObject({ userId: 'usr_02', portal: 'CENTRAL' })
     expect(login.headers.Authorization).toBeUndefined()
     expect(backend.callsTo('POST', /\/confirm$/)[0].headers.Authorization).toBe(
       `Bearer ${(login.response as { token: string }).token}`,
@@ -189,8 +193,13 @@ describe('TC-16 verified replacement: rejected cases', () => {
 
   it('the custodian cannot pick themself as the second approver', async (context) => {
     if (!(await replacementData())) return context.skip('No replacement request is open on the server.')
-    await renderApp('/central/replacements')
-    const options = within(await screen.findByLabelText(/second approver/i))
+    const { backend } = await renderApp('/central/replacements')
+    const picker = within(await screen.findByLabelText(/second approver/i))
+    await picker.findByRole('option', { name: 'Inventory Staff A' })
+    // The list is the server's, with nothing but ids and names.
+    const [approvers] = backend.callsTo('GET', '/users')
+    for (const entry of approvers.response as object[]) expect(Object.keys(entry).sort()).toEqual(['id', 'name'])
+    const options = picker
       .getAllByRole('option')
       .map((option) => (option as HTMLOptionElement).value)
     expect(options).not.toContain('usr_01')

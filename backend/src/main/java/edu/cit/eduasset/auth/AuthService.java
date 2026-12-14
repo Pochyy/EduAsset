@@ -3,8 +3,10 @@ package edu.cit.eduasset.auth;
 import edu.cit.eduasset.auth.repository.UserRepository;
 import edu.cit.eduasset.auth.security.JwtService;
 import edu.cit.eduasset.common.AuthenticatedUser;
+import edu.cit.eduasset.common.error.ApiError;
 import edu.cit.eduasset.common.error.ApiException;
 import edu.cit.eduasset.common.error.ErrorCode;
+import java.util.List;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -22,7 +24,13 @@ public class AuthService {
     }
 
     public LoginResponse login(LoginRequest req) {
-        var user = users.findByEmail(req.email())
+        boolean byEmail = req.email() != null && !req.email().isBlank();
+        boolean byId = req.userId() != null && !req.userId().isBlank();
+        if (byEmail == byId) {
+            throw ApiException.validation("Request validation failed.", List.of(
+                    new ApiError.FieldError("email", "Enter either an email or a user ID.")));
+        }
+        var user = (byEmail ? users.findByEmail(req.email()) : users.findById(req.userId()))
                 .orElseThrow(() -> new ApiException(
                         org.springframework.http.HttpStatus.UNAUTHORIZED,
                         ErrorCode.INVALID_CREDENTIALS, "Invalid email or password."));

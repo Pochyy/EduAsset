@@ -102,9 +102,17 @@ portal (and vice versa) with `403 WRONG_PORTAL`.
 `labId` is the user's lab for `LAB_ASSISTANT` / `LAB_MANAGER` (e.g. `"WIL-LAB-3"`) and `null` for
 Central users. The portal scopes every lab screen to it.
 
+The account may be named by `userId` instead of `email` (exactly one of them, otherwise `400`). Verified
+Replacement uses it when the second approver enters their password at the custodian's screen; the
+password check and errors are the same.
+
 ### `GET /auth/me`
 Returns the authenticated user and role, in the same `user` shape as login (including `labId`).
 Every audit entry must carry this user.
+
+### `GET /users?role=SECOND_APPROVER`
+`CENTRAL_CUSTODIAN`. The active users with that role, by name, for the second-approver picker (FR-3.23):
+`[{ "id": "usr_02", "name": "Inventory Staff A" }]`. Never an email or any other field.
 
 ---
 

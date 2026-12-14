@@ -12,13 +12,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -65,6 +69,17 @@ class AuthIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired EduAssetProperties props;
+    @Autowired JdbcTemplate jdbc;
+
+    private String tokenFor(String email, String portal) throws Exception {
+        String body = mvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"%s\",\"password\":\"DevPassword1!\",\"portal\":\"%s\"}"
+                                .formatted(email, portal)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return com.jayway.jsonpath.JsonPath.read(body, "$.token");
+    }
 
     // -------------------------------------------------------------------------
     // 1. Login success — CENTRAL_CUSTODIAN
@@ -191,5 +206,74 @@ class AuthIntegrationTest {
         mvc.perform(get("/auth/admin-check")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isForbidden());
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Login by user ID — the second approver confirming at the custodian's screen (FR-3.23)
+    // -------------------------------------------------------------------------
+    @Test
+    void loginByUserId_checksThePasswordLikeAnEmailLogin() throws Exception {
+        mvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"userId":"usr_02","password":"DevPassword1!","portal":"CENTRAL"}
+                            """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andExpect(jsonPath("$.user.id").value("usr_02"));
+
+        for (String body : new String[] {
+                "{\"userId\":\"usr_02\",\"password\":\"wrong-password\",\"portal\":\"CENTRAL\"}",
+                "{\"userId\":\"usr_99\",\"password\":\"DevPassword1!\",\"portal\":\"CENTRAL\"}"}) {
+            mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        }
+    }
+
+    @Test
+    void loginNeedsExactlyOneOfEmailAndUserId() throws Exception {
+        for (String body : new String[] {
+                "{\"password\":\"DevPassword1!\",\"portal\":\"CENTRAL\"}",
+                "{\"email\":\"custodian@cit.edu\",\"userId\":\"usr_02\",\"password\":\"DevPassword1!\",\"portal\":\"CENTRAL\"}"}) {
+            mvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("email"));
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. GET /users?role=SECOND_APPROVER — the approver picker (FR-3.23)
+    // -------------------------------------------------------------------------
+    @Test
+    void secondApprovers_onlyActiveOnes_onlyIdAndName() throws Exception {
+        jdbc.update("""
+                INSERT INTO users (id, name, email, role, portal, active)
+                VALUES ('usr_90', 'Former Staff', 'former.staff@cit.edu', 'SECOND_APPROVER', 'CENTRAL', false)
+                """);
+        try {
+            mvc.perform(get("/users").param("role", "SECOND_APPROVER")
+                            .header("Authorization", "Bearer " + tokenFor("custodian@cit.edu", "CENTRAL")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].length()").value(2))
+                    .andExpect(jsonPath("$[0].id").value("usr_02"))
+                    .andExpect(jsonPath("$[0].name").value("Inventory Staff A"))
+                    .andExpect(content().string(not(containsString("@"))));
+        } finally {
+            jdbc.update("DELETE FROM users WHERE id = 'usr_90'");
+        }
+    }
+
+    @Test
+    void secondApprovers_custodianOnly() throws Exception {
+        for (String token : new String[] {
+                tokenFor("lab.assistant@cit.edu", "LAB"),
+                tokenFor("lab.manager@cit.edu", "LAB"),
+                tokenFor("inventory.staff@cit.edu", "CENTRAL")}) {
+            mvc.perform(get("/users").param("role", "SECOND_APPROVER")
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isForbidden());
+        }
     }
 }
