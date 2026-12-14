@@ -3,6 +3,7 @@ package edu.cit.eduasset.common.pdf;
 import edu.cit.eduasset.common.PdfService;
 import edu.cit.eduasset.demand.requisition.PurchaseRequisitionPdfLayout;
 import edu.cit.eduasset.demand.requisition.PurchaseRequisitionService;
+import edu.cit.eduasset.maintenance.CondemnationPdfLayout;
 import edu.cit.eduasset.units.QrLabelService;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -21,13 +22,16 @@ class PdfServiceImpl implements PdfService {
     private final PurchaseRequisitionService requisitions;
     private final PurchaseRequisitionPdfLayout purchaseRequisitionLayout;
     private final QrLabelService labels;
+    private final CondemnationPdfLayout condemnationLayout;
 
     PdfServiceImpl(PurchaseRequisitionService requisitions,
                    PurchaseRequisitionPdfLayout purchaseRequisitionLayout,
-                   QrLabelService labels) {
+                   QrLabelService labels,
+                   CondemnationPdfLayout condemnationLayout) {
         this.requisitions = requisitions;
         this.purchaseRequisitionLayout = purchaseRequisitionLayout;
         this.labels = labels;
+        this.condemnationLayout = condemnationLayout;
     }
 
     @Override
@@ -38,10 +42,7 @@ class PdfServiceImpl implements PdfService {
 
     @Override
     public byte[] condemnationForm(String condemnationId) {
-        throw new UnsupportedOperationException(
-                "Condemnation form layout is Dev B's (GET /condemnations/{id}/pdf). "
-                        + "Add a CondemnationPdfLayout in the units module and call it from here; "
-                        + "PdfDoc already provides the header band, key/value table and signature strip.");
+        return condemnationLayout.render(condemnationId);
     }
 
     @Override
