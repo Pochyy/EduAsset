@@ -147,6 +147,54 @@ class RepairIntegrationTest {
         assertThat(unitField("WIL-3DP-001", "health_state")).isEqualTo("OPERATIONAL");
     }
 
+    private String workOrder(String id, String column) {
+        em.flush();
+        return jdbc.queryForObject("SELECT " + column + "::text FROM work_orders WHERE work_order_id = ?", String.class, id);
+    }
+
+    @Test
+    @DisplayName("a quote below the threshold moves the open work order to QUOTE_RECEIVED until the unit is repaired (FR-3.12)")
+    void workOrderQuoteReceived() throws Exception {
+        // WO-0031 is WIL-PRN-02's open ticket: PHP 32,000 printer, PHP 3,800 of repairs so far.
+        assertThat(workOrder("WO-0031", "status")).isEqualTo("TICKET_DISPATCHED");
+        quote("WIL-PRN-02", "{\"quoteAmount\":3200,\"repairable\":true}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("REPAIR_APPROVED"));
+        assertThat(workOrder("WO-0031", "status")).isEqualTo("QUOTE_RECEIVED");
+        assertThat(workOrder("WO-0031", "quote_amount")).isEqualTo("3200.00");
+        assertThat(workOrder("WO-0031", "ber_percent")).isEqualTo("21.88");
+        assertThat(workOrder("WO-0031", "closed_at")).isNull();
+        assertThat(count("audit_log WHERE action = 'WORK_ORDER_STATUS_CHANGED' AND entity_id = 'WO-0031'")).isEqualTo(1);
+
+        postJson(custodian, "/repairs/WIL-PRN-02/return-to-service", "").andExpect(status().isOk());
+        assertThat(workOrder("WO-0031", "status")).isEqualTo("CLOSED_REPAIRED");
+        assertThat(workOrder("WO-0031", "closed_at")).isNotNull();
+    }
+
+    @Test
+    @DisplayName("a condemnation recommendation moves the open work order to AWAITING_DECISION; an override moves it on (FR-3.12)")
+    void workOrderAwaitingDecision() throws Exception {
+        quote("WIL-PRN-02", "{\"quoteAmount\":15000,\"repairable\":true}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.outcome").value("RECOMMENDED"))
+                .andExpect(jsonPath("$.condemnationId").value("CD-2026-0020"));
+        assertThat(workOrder("WO-0031", "status")).isEqualTo("AWAITING_DECISION");
+        assertThat(workOrder("WO-0031", "ber_percent")).isEqualTo("58.75");
+
+        decide("CD-2026-0020", "{\"decision\":\"OVERRIDE\",\"reason\":\"Parts are under supplier warranty.\"}")
+                .andExpect(status().isOk());
+        assertThat(workOrder("WO-0031", "status")).isEqualTo("QUOTE_RECEIVED");
+        assertThat(workOrder("WO-0031", "quote_amount")).isEqualTo("15000.00");
+    }
+
+    @Test
+    @DisplayName("a quote leaves closed work orders alone")
+    void closedWorkOrderUntouched() throws Exception {
+        quote("WIL-3DP-001", "{\"quoteAmount\":4500,\"repairable\":true}").andExpect(status().isOk());
+        assertThat(workOrder("WO-0024", "status")).isEqualTo("CLOSED_REPAIRED");
+        assertThat(workOrder("WO-0024", "quote_amount")).isEqualTo("2240.00");
+    }
+
     @Test
     @DisplayName("GET /repairs lists every unit's ledger, and GET /units carries the replacement value BER divides by")
     void ledgerFeed() throws Exception {

@@ -3,6 +3,7 @@ package edu.cit.eduasset.maintenance;
 import edu.cit.eduasset.common.AuditLogService;
 import edu.cit.eduasset.common.CurrentUser;
 import edu.cit.eduasset.common.enums.HealthState;
+import edu.cit.eduasset.common.enums.WorkOrderStatus;
 import edu.cit.eduasset.common.error.ApiError;
 import edu.cit.eduasset.common.error.ApiException;
 import edu.cit.eduasset.common.error.ErrorCode;
@@ -127,6 +128,7 @@ public class RepairService {
                 status.changeHealth(unit.assetId(), HealthState.UNDER_REPAIR, actor, detail);
             }
             audit.record(actor, "REPAIR_APPROVED", "UNIT", unit.assetId(), detail);
+            moveOpenWorkOrders(unit.assetId(), WorkOrderStatus.QUOTE_RECEIVED, quote, ber, actor, quoteId + " logged");
             return new RepairResult(unit.assetId(), "REPAIR_APPROVED", ber, threshold, quote, cumulative.add(quote),
                     value, quoteId, repairId, null, null, HealthState.UNDER_REPAIR.name());
         }
@@ -143,6 +145,8 @@ public class RepairService {
                 + " Condemnation %s recommended to the Property Custodian; nothing is condemned until they decide."
                         .formatted(condemnationId);
         audit.record(actor, "CONDEMNATION_RECOMMENDED", "UNIT", unit.assetId(), detail);
+        moveOpenWorkOrders(unit.assetId(), WorkOrderStatus.AWAITING_DECISION, quote, ber, actor,
+                condemnationId + " recommended");
         return new RepairResult(unit.assetId(), "RECOMMENDED", ber, threshold, quote, cumulative, value, quoteId,
                 null, condemnationId, condemnationId, unit.healthState().name());
     }
@@ -195,7 +199,7 @@ public class RepairService {
         }
 
         List<Map<String, Object>> rows = jdbc.queryForList("""
-                SELECT c.asset_id, c.status, c.quote_id, q.amount
+                SELECT c.asset_id, c.status, c.quote_id, c.ber_pct, q.amount
                   FROM condemnations c LEFT JOIN repair_quotes q ON q.quote_id = c.quote_id
                  WHERE c.id = ? FOR UPDATE OF c
                 """, condemnationId);
@@ -246,6 +250,9 @@ public class RepairService {
                 status.changeHealth(assetId, HealthState.UNDER_REPAIR, actor, detail);
             }
             audit.record(actor, "CONDEMNATION_OVERRIDDEN", "CONDEMNATION", condemnationId, detail);
+            // The decision is made and the repair goes ahead, so the ticket no longer awaits one.
+            moveOpenWorkOrders(assetId, WorkOrderStatus.QUOTE_RECEIVED, amount, (BigDecimal) row.get("ber_pct"), actor,
+                    condemnationId + " overridden");
         }
         return condemnation(condemnationId);
     }
@@ -336,6 +343,27 @@ public class RepairService {
                     "%s has no replacement value on record, so BER cannot be computed.".formatted(assetId));
         }
         return row;
+    }
+
+    /**
+     * Moves the unit's open work orders to {@code next} with the quote and BER behind it (FR-3.12),
+     * one audit entry each. A unit without an open work order is left alone; the closing statuses
+     * are set by {@link #returnToService} and by a completed replacement.
+     */
+    private void moveOpenWorkOrders(String assetId, WorkOrderStatus next, BigDecimal quote, BigDecimal ber,
+                                    CurrentUser actor, String cause) {
+        List<Map<String, Object>> open = jdbc.queryForList("""
+                SELECT work_order_id, status FROM work_orders
+                 WHERE asset_id = ? AND status NOT IN ('CLOSED_REPAIRED', 'CLOSED_REPLACED')
+                 ORDER BY work_order_id FOR UPDATE
+                """, assetId);
+        for (Map<String, Object> order : open) {
+            String workOrderId = (String) order.get("work_order_id");
+            jdbc.update("UPDATE work_orders SET status = ?, quote_amount = ?, ber_percent = ? WHERE work_order_id = ?",
+                    next.name(), quote, ber, workOrderId);
+            audit.record(actor, "WORK_ORDER_STATUS_CHANGED", "WORK_ORDER", workOrderId,
+                    "%s → %s for %s (%s).".formatted(order.get("status"), next, assetId, cause));
+        }
     }
 
     private String openRecommendation(String assetId) {

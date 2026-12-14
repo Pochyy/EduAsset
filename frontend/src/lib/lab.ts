@@ -161,6 +161,8 @@ export const workOrderStatus = (value: string): StatusDisplay => {
   switch (value) {
     case 'TICKET_DISPATCHED':
       return { label: 'TICKET DISPATCHED', tone: 'info' }
+    case 'QUOTE_RECEIVED':
+      return { label: 'QUOTE RECEIVED', tone: 'info' }
     case 'AWAITING_DECISION':
       return { label: 'AWAITING DECISION', tone: 'warning' }
     case 'CLOSED_REPAIRED':

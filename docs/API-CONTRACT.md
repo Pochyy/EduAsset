@@ -391,6 +391,9 @@ the recommendation can be created from the cumulative repair history alone.
 - Not repairable or at/above threshold: return a **recommendation**, not a condemnation. The system
   never condemns an asset by itself. Response includes `condemnationId`, `berPct`, `status =
   RECOMMENDED` and the pre-filled form number.
+- The unit's open work orders follow, with the quote and BER (FR-3.12): `QUOTE_RECEIVED` when the
+  repair is approved, `AWAITING_DECISION` when condemnation is recommended, and back to
+  `QUOTE_RECEIVED` if that is overridden. Each change is in the audit log.
 
 ### `POST /repairs/{assetId}/return-to-service`
 Allowed only when `UNDER_REPAIR` and no pending quote at/above the configured threshold. Sets

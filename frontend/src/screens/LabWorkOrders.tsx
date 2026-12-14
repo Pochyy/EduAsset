@@ -27,7 +27,7 @@ function WorkOrderProgress({ workOrder }: { workOrder: SeedWorkOrder }) {
       ? 0
       : workOrder.status === 'TICKET_DISPATCHED'
         ? 1
-        : workOrder.status === 'AWAITING_DECISION'
+        : workOrder.status === 'QUOTE_RECEIVED' || workOrder.status === 'AWAITING_DECISION'
           ? 2
           : 4
 
