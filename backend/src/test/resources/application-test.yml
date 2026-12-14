@@ -25,3 +25,6 @@ eduasset:
   seed:
     path: ../../docs/SEED-DATA.json
     user-password: DevPassword1!
+  forecast:
+    # NFR-P1 forecast read cache; 0 = off. Tests change rows directly with SQL, so they turn it off.
+    cache-seconds: 0

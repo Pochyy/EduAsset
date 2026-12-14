@@ -22,7 +22,11 @@ class ForecastStockServiceImpl implements ForecastStockService {
     private final ItemRepository items;
     private final AppClock clock;
 
-    ForecastStockServiceImpl(ItemRepository items, AppClock clock) {
+    private final edu.cit.eduasset.demand.forecast.ForecastCache forecastCache;
+
+    ForecastStockServiceImpl(ItemRepository items, AppClock clock,
+                             edu.cit.eduasset.demand.forecast.ForecastCache forecastCache) {
+        this.forecastCache = forecastCache;
         this.items = items;
         this.clock = clock;
     }
@@ -43,5 +47,6 @@ class ForecastStockServiceImpl implements ForecastStockService {
         item.setForecastStock(updated);
         item.setUpdatedAt(clock.now());
         items.save(item);
+        forecastCache.invalidate();
     }
 }

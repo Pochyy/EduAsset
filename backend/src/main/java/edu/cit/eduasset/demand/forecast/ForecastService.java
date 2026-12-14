@@ -42,11 +42,12 @@ public class ForecastService {
     private final PurchaseRequisitionService requisitions;
     private final AuditLogService audit;
     private final AppClock clock;
+    private final ForecastCache cache;
 
     ForecastService(ItemRepository items, ItemForecastRepository forecasts,
                     DemandQueryRepository queries, ForecastCalculator calculator,
                     PolicyService policyService, PurchaseRequisitionService requisitions,
-                    AuditLogService audit, AppClock clock) {
+                    AuditLogService audit, AppClock clock, ForecastCache cache) {
         this.items = items;
         this.forecasts = forecasts;
         this.queries = queries;
@@ -55,18 +56,19 @@ public class ForecastService {
         this.requisitions = requisitions;
         this.audit = audit;
         this.clock = clock;
+        this.cache = cache;
     }
 
     // -------------------------------------------------------------------------
     // Reads
     // -------------------------------------------------------------------------
 
-    @Transactional
+    @Transactional(readOnly = true)
     public ForecastDto forecastFor(String itemId) {
         if (!items.existsById(itemId)) {
             throw ApiException.notFound("Item", itemId);
         }
-        return recomputeAll(false).stream()
+        return currentRows().stream()
                 .filter(f -> f.itemId().equals(itemId))
                 .findFirst()
                 .orElseThrow(() -> ApiException.notFound("Item", itemId));
@@ -79,10 +81,10 @@ public class ForecastService {
      *
      * @param tab {@code ALL}, {@code ALERT} or {@code OK}; null or blank means ALL
      */
-    @Transactional
+    @Transactional(readOnly = true)
     public List<ForecastDto> reorderAlerts(String tab) {
         List<ForecastDto> out = new ArrayList<>();
-        for (ForecastDto row : recomputeAll(false)) {
+        for (ForecastDto row : currentRows()) {
             if (matchesTab(row.status(), tab)) {
                 out.add(row);
             }
@@ -114,6 +116,7 @@ public class ForecastService {
      */
     @Transactional
     public List<ForecastDto> recalculate(CurrentUser actor) {
+        cache.invalidate();
         List<ForecastDto> rows = recomputeAll(true);
         audit.record(actor, "FORECAST_RECALCULATED", "ITEM", "*", summary(rows));
         return rows;
@@ -122,6 +125,7 @@ public class ForecastService {
     /** The nightly refresh. Audited as the system actor. */
     @Transactional
     public List<ForecastDto> recalculateAsSystem() {
+        cache.invalidate();
         List<ForecastDto> rows = recomputeAll(true);
         audit.recordSystem("FORECAST_REFRESHED", "ITEM", "*", summary(rows));
         return rows;
@@ -139,6 +143,7 @@ public class ForecastService {
         item.setSafetyBufferDays(safetyBufferDays);
         item.setUpdatedAt(clock.now());
         items.save(item);
+        cache.invalidate();
 
         audit.record(actor, "FORECAST_SETTINGS_UPDATED", "ITEM", itemId,
                 "leadTimeDays: " + oldLead + " -> " + leadTimeDays
@@ -169,6 +174,14 @@ public class ForecastService {
      *     refreshes the numbers it reports, but raising a procurement document is a deliberate act,
      *     never a side effect of someone opening a dashboard.
      */
+    /**
+     * The rows a read reports: computed in memory without writing anything, and shared through
+     * {@link ForecastCache} (NFR-P1). Only {@link #recalculate} and the nightly refresh persist.
+     */
+    private List<ForecastDto> currentRows() {
+        return cache.get(() -> recomputeAll(false));
+    }
+
     private List<ForecastDto> recomputeAll(boolean draftRequisitions) {
         PolicyDto policy = policyService.current();
         OffsetDateTime now = clock.now();
@@ -206,10 +219,13 @@ public class ForecastService {
                     policy.lowVolumeWindowDays(),
                     policy.lowVolumeIssueThreshold()));
 
-            ItemForecastEntity row = forecasts.findById(id)
-                    .orElseGet(() -> new ItemForecastEntity(id));
-            row.apply(outcome, now);
-            forecasts.save(row);
+            // Persist only on a recalculation or the nightly refresh; a read writes nothing.
+            if (draftRequisitions) {
+                ItemForecastEntity row = forecasts.findById(id)
+                        .orElseGet(() -> new ItemForecastEntity(id));
+                row.apply(outcome, now);
+                forecasts.save(row);
+            }
 
             // Draft, keep or close this item's purchase requisition for the new status (§5);
             // on a read, just report the requisition that is already open.
@@ -221,8 +237,8 @@ public class ForecastService {
                             outcome.status(), outcome.projectedDemand()))
                     : openPrs.get(id);
 
-            // Keep the denormalised mirror in step with observed inventory.
-            if (item.getForecastStock() != onHand) {
+            // Keep the denormalised mirror in step with observed inventory (on writes only).
+            if (draftRequisitions && item.getForecastStock() != onHand) {
                 item.setForecastStock(onHand);
                 item.setUpdatedAt(now);
                 items.save(item);

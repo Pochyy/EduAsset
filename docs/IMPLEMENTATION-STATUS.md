@@ -135,7 +135,7 @@ NFR targets are unchanged.
 | NFR-U2 | AI intake faster than manual | SD 9 | Missing (needs FR-4.x) | Simulated | Timed test after the AI is built | TC-22, TC-26, TC-27, TC-28 |
 | NFR-U3 | Two role-based portals | §3.5, §6.4 | Done: `@PreAuthorize` and the portal check at login | Done: `FE App.tsx RequireRole`, `components/layout/nav.ts` | — | TC-22, TC-26, TC-27, TC-28 |
 | NFR-U4 | AI top-1 accuracy on a labelled WIL photo set | A5, §8 | Missing (needs the AI gateway) | — | Accuracy test harness and photo set | TC-22, TC-26, TC-27, TC-28 |
-| NFR-P1 | ≤ 2 s for 95% of requests | §4.4, §7.3 | Partial: `ForecastService.recomputeAll` recomputes and saves every item on each read (QA: about 3 s). Default page size is 20 and the cap is 100; the SDD says 50 rows. | — | Serve stored forecasts on read; page size per SDD | TC-24, TC-20 |
+| NFR-P1 | ≤ 2 s for 95% of requests | §4.4, §7.3 | Improved (group 11): forecast reads compute in memory without writing and share a 60 s cache invalidated by every input change (`demand/forecast/ForecastCache`); recalculate and nightly still persist. Page size default 20, max 100 | — | Re-measure p95 against Supabase (QA TC-24); SDD page size is 50 | TC-24, TC-20 |
 | NFR-P2 | ≥ 30 concurrent users | §4.4, §7.3 | Not measured | — | Load test | TC-24, TC-20 |
 | NFR-P3 | AI within 10 s, then fallback | SD 9, §5.4 | Done (group 6): 5 s connect / 10 s read timeout, then 503 AI_UNAVAILABLE | Done: falls back to manual | — | TC-24, TC-20 |
 | NFR-S1 | Role-based access; lab users cannot approve | §7.1 | Done: Spring Security plus `@PreAuthorize` on each controller | Done: routes and menus by role | — | TC-21, TC-22, TC-23 |

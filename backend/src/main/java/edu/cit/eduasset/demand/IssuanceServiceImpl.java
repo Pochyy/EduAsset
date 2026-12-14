@@ -36,8 +36,11 @@ class IssuanceServiceImpl implements IssuanceService {
     private final AuditLogService audit;
     private final AppClock clock;
 
+    private final edu.cit.eduasset.demand.forecast.ForecastCache forecastCache;
+
     IssuanceServiceImpl(JdbcTemplate jdbc, ItemRepository items, AuditLogService audit,
-                        AppClock clock) {
+                        AppClock clock, edu.cit.eduasset.demand.forecast.ForecastCache forecastCache) {
+        this.forecastCache = forecastCache;
         this.jdbc = jdbc;
         this.items = items;
         this.audit = audit;
@@ -58,6 +61,8 @@ class IssuanceServiceImpl implements IssuanceService {
             throw ApiException.notFound("Lab", labId);
         }
 
+        // An issuance feeds the burn rate (FR-1.03): the cached forecast is out of date.
+        forecastCache.invalidate();
         jdbc.update("""
                 INSERT INTO item_issuances (item_id, quantity, asset_id, lot_id, lab_id,
                     source, actor_id, issued_at)

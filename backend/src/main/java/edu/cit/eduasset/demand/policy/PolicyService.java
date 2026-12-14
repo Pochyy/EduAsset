@@ -18,7 +18,11 @@ public class PolicyService {
     private final AuditLogService audit;
     private final AppClock clock;
 
-    PolicyService(PolicyRepository repo, AuditLogService audit, AppClock clock) {
+    private final edu.cit.eduasset.demand.forecast.ForecastCache forecastCache;
+
+    PolicyService(PolicyRepository repo, AuditLogService audit, AppClock clock,
+                  edu.cit.eduasset.demand.forecast.ForecastCache forecastCache) {
+        this.forecastCache = forecastCache;
         this.repo = repo;
         this.audit = audit;
         this.clock = clock;
@@ -36,6 +40,8 @@ public class PolicyService {
         PolicyDto before = row.toDto();
         row.apply(incoming, actor.userId(), clock.now());
         repo.save(row);
+        // Window lengths and thresholds change the forecast.
+        forecastCache.invalidate();
 
         // Every policy change is audited with the actor and timestamp (contract §5).
         audit.record(actor, "POLICY_UPDATED", "POLICY", "policy_settings",
