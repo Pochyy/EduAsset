@@ -148,6 +148,24 @@ class RepairIntegrationTest {
     }
 
     @Test
+    @DisplayName("GET /repairs lists every unit's ledger, and GET /units carries the replacement value BER divides by")
+    void ledgerFeed() throws Exception {
+        quote("WIL-3DP-001", "{\"quoteAmount\":4500,\"repairable\":true,\"description\":\"Replace nozzle\"}")
+                .andExpect(status().isOk());
+        mvc.perform(get("/repairs").header("Authorization", "Bearer " + custodian))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.assetId == 'WIL-3DP-001' && @.description == 'Replace nozzle')].cost")
+                        .value(hasItem(4500.0)))
+                .andExpect(jsonPath("$[?(@.assetId == 'WIL-3DP-001' && @.description == 'Replace nozzle')].decision")
+                        .value(hasItem("REPAIR_APPROVED")));
+        mvc.perform(get("/units/WIL-3DP-001").header("Authorization", "Bearer " + custodian))
+                .andExpect(status().isOk());
+        mvc.perform(get("/units?q=WIL-3DP-001").header("Authorization", "Bearer " + custodian))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.assetId == 'WIL-3DP-001')].replacementValue").value(hasItem(28000.0)));
+    }
+
+    @Test
     @DisplayName("a quote at or above the threshold only recommends condemnation; nothing is condemned (FR-3.16)")
     void recommendationOnly() throws Exception {
         quote("WIL-3DP-001", "{\"quoteAmount\":15000,\"repairable\":true}")

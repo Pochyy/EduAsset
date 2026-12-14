@@ -75,6 +75,17 @@ public final class RepairDtos {
             OffsetDateTime createdAt) {
     }
 
+    /** {@code GET /repairs}: one line of any unit's maintenance expense ledger, oldest first. */
+    public record RepairLogEntry(
+            String repairId,
+            String assetId,
+            String whenLabel,
+            String description,
+            BigDecimal cost,
+            String decision,
+            OffsetDateTime createdAt) {
+    }
+
     /** {@code GET /units/{assetId}/repairs}: the unit's ledger and its condemnation records. */
     public record RepairHistory(
             String assetId,

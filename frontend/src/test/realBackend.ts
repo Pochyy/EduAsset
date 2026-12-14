@@ -133,6 +133,8 @@ export interface UnitRow {
   deliveryDate: string | null
   issuedEver: boolean
   slotId: string | null
+  cumulativeRepairCost?: number | null
+  replacementValue?: number | null
 }
 
 /** An audit flag as GET /audit-flags returns it. */

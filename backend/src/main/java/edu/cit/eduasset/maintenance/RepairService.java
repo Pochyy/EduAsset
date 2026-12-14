@@ -12,6 +12,7 @@ import edu.cit.eduasset.maintenance.RepairDtos.CondemnationDto;
 import edu.cit.eduasset.maintenance.RepairDtos.DecisionRequest;
 import edu.cit.eduasset.maintenance.RepairDtos.RepairEntry;
 import edu.cit.eduasset.maintenance.RepairDtos.RepairHistory;
+import edu.cit.eduasset.maintenance.RepairDtos.RepairLogEntry;
 import edu.cit.eduasset.maintenance.RepairDtos.RepairQuoteRequest;
 import edu.cit.eduasset.maintenance.RepairDtos.RepairResult;
 import edu.cit.eduasset.units.UnitQueryService;
@@ -269,6 +270,17 @@ public class RepairService {
             throw ApiException.notFound("Condemnation", id);
         }
         return found.get(0);
+    }
+
+    /** Every unit's repair ledger in one read, for the Repair & BER asset list. */
+    @Transactional(readOnly = true)
+    public List<RepairLogEntry> log() {
+        return jdbc.query("""
+                SELECT repair_id, asset_id, when_label, description, cost, decision, created_at
+                  FROM repair_invoices ORDER BY created_at, repair_id
+                """, (rs, n) -> new RepairLogEntry(rs.getString("repair_id"), rs.getString("asset_id"),
+                rs.getString("when_label"), rs.getString("description"), rs.getBigDecimal("cost"),
+                rs.getString("decision"), rs.getObject("created_at", OffsetDateTime.class)));
     }
 
     @Transactional(readOnly = true)

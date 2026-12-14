@@ -1,9 +1,32 @@
 // TC-13 · BER ratio and condemnation recommendation (FR-3.13–3.17)
 // TC-14 · Custodian decision on a condemnation recommendation (FR-3.29, FR-3.09)
-import { screen, within } from '@testing-library/react'
+// Against the real backend: the screen shows the server's repair ledger and condemnations, and
+// every decision is made by the server. Tests that save repairs or decisions are permanent, so they
+// run only with E2E_DESTRUCTIVE=1.
+import { screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { renderApp } from './renderApp'
+import { read, readAll, type UnitRow } from './realBackend'
+
+const destructive = Boolean(import.meta.env.E2E_DESTRUCTIVE)
+
+interface RepairLine {
+  repairId: string
+  assetId: string
+  whenLabel: string
+  description: string
+  cost: number
+}
+
+interface Condemnation {
+  id: string
+  assetId: string
+  berPct: number
+  status: string
+}
+
+const percent = (value: number) => `${(Math.round(value * 100) / 100).toFixed(2)}%`
 
 async function enterQuote(user: UserEvent, amount: string) {
   const quote = screen.getByLabelText(/technician quote/i)
@@ -11,102 +34,188 @@ async function enterQuote(user: UserEvent, amount: string) {
   await user.type(quote, amount)
 }
 
-const formValue = (dialog: HTMLElement, label: string) =>
-  within(dialog).getByText(label, { selector: 'dt' }).nextElementSibling?.textContent
+async function openAsset(user: UserEvent, assetId: string) {
+  await user.selectOptions(screen.getByLabelText(/open any durable asset/i), assetId)
+  await screen.findByRole('heading', { name: assetId })
+}
+
+/** Durable units that can take a quote: not condemned, no recommendation waiting. */
+async function quotableUnit() {
+  const [units, condemnations, policy] = await Promise.all([
+    readAll<UnitRow>('custodian', '/units'),
+    read<Condemnation[]>('custodian', '/condemnations?status=RECOMMENDED'),
+    read<{ berThresholdPct: number }>('custodian', '/settings/policy'),
+  ])
+  const waiting = new Set(condemnations.map((entry) => entry.assetId))
+  const unit = units.find(
+    (entry) =>
+      entry.category === 'DURABLE' &&
+      entry.inventoryStatus !== 'RETIRED' &&
+      entry.healthState === 'OPERATIONAL' &&
+      !waiting.has(entry.assetId) &&
+      Number(entry.replacementValue ?? 0) > 0,
+  )
+  if (!unit) throw new Error('No durable unit can take a repair quote.')
+  return {
+    unit,
+    value: Number(unit.replacementValue),
+    cumulative: Number(unit.cumulativeRepairCost ?? 0),
+    threshold: Number(policy.berThresholdPct),
+  }
+}
 
 describe('TC-13 BER ratio and condemnation recommendation', () => {
-  it('quotes of ₱4,500, ₱6,000 and ₱5,000 on a ₱28,000 printer give 16.07%, 37.50% and 55.36% with the right outcome', async () => {
-    const { user } = await renderApp('/central/repairs')
-    await user.selectOptions(screen.getByLabelText(/open any durable asset/i), 'WIL-3DP-001')
+  it('BER = (repairs so far + quote) ÷ replacement value, with the outcome the threshold gives', async () => {
+    const { unit, value, cumulative, threshold } = await quotableUnit()
+    const { user, backend } = await renderApp('/central/repairs')
+    await openAsset(user, unit.assetId)
 
-    await enterQuote(user, '4500')
-    expect(screen.getByText('16.07%')).toBeInTheDocument()
-    expect(screen.getByText('Below 50%: repair approved')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /approve repair/i }))
-    expect(await screen.findByText(/moved to UNDER_REPAIR/)).toBeInTheDocument()
+    // A quote that lands under the threshold, then one that lands over it.
+    const under = Math.max(1, Math.floor(((threshold / 100) * value - cumulative) / 2))
+    await enterQuote(user, String(under))
+    expect(screen.getByText(percent(((cumulative + under) / value) * 100))).toBeInTheDocument()
+    expect(screen.getByText(`Below ${threshold}%: repair approved`)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /approve repair/i })).toBeInTheDocument()
 
-    await enterQuote(user, '6000')
-    expect(screen.getByText('37.50%')).toBeInTheDocument()
-    expect(screen.getByText('Below 50%: repair approved')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /approve repair/i }))
-
-    await enterQuote(user, '5000')
-    expect(screen.getByText('55.36%')).toBeInTheDocument()
-    expect(screen.getByText('BER is 50% or higher: recommendation required')).toBeInTheDocument()
+    const over = Math.ceil(value)
+    await enterQuote(user, String(over))
+    expect(screen.getByText(percent(((cumulative + over) / value) * 100))).toBeInTheDocument()
+    expect(screen.getByText(`BER is ${threshold}% or higher: recommendation required`)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /approve repair/i })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /send condemnation recommendation/i }))
 
-    // The system only recommends; the unit is not condemned until the Custodian decides.
-    const form = await screen.findByRole('dialog', { name: /condemnation & disposal form/i })
-    expect(formValue(form, 'Property tag / asset ID')).toBe('WIL-3DP-001')
-    expect(formValue(form, 'Calculated BER')).toBe('55.36%')
-    expect(formValue(form, 'Threshold')).toBe('50%')
-    expect(formValue(form, 'Decision')).toBe('RECOMMENDED · AWAITING CUSTODIAN')
+    // Typing a quote sends nothing; only the buttons save.
+    expect(backend.callsTo('POST', /\/units\/.+\/repairs/)).toHaveLength(0)
   })
 
-  it('the repair history shows the cumulative BER after each repair', async () => {
-    await renderApp('/central/repairs')
-    // WIL-3DP-002 opens first: ₱4,500 then ₱6,000 on ₱28,000.
-    expect(screen.getByRole('heading', { name: 'WIL-3DP-002' })).toBeInTheDocument()
-    expect(screen.getByText('16.07%')).toBeInTheDocument()
-    expect(screen.getByText('37.50%')).toBeInTheDocument()
-    expect(screen.getByText(/CD-2026-0019 · 55.36% BER/)).toBeInTheDocument()
+  it('the repair history is the server’s ledger, with the cumulative BER after each line', async () => {
+    const lines = await read<RepairLine[]>('custodian', '/repairs')
+    const units = await readAll<UnitRow>('custodian', '/units')
+    const withHistory = units.find(
+      (unit) =>
+        unit.category === 'DURABLE' &&
+        Number(unit.replacementValue ?? 0) > 0 &&
+        lines.some((line) => line.assetId === unit.assetId && Number(line.cost) > 0),
+    )
+    if (!withHistory) return
+    const own = lines.filter((line) => line.assetId === withHistory.assetId)
+    const { user } = await renderApp('/central/repairs')
+    await openAsset(user, withHistory.assetId)
+
+    let running = 0
+    for (const line of own) {
+      running += Number(line.cost)
+      const row = screen.getAllByText(line.description).map((cell) => cell.closest('tr')!)[0]
+      expect(row).toHaveTextContent(percent((running / Number(withHistory.replacementValue)) * 100))
+    }
   })
 
-  it('every durable unit can be opened, not only a fixed list', async () => {
+  it('every durable unit on the server can be opened, not only a fixed list', async () => {
+    const durable = (await readAll<UnitRow>('custodian', '/units'))
+      .filter((unit) => unit.category === 'DURABLE')
+      .map((unit) => unit.assetId)
     await renderApp('/central/repairs')
     const options = within(screen.getByLabelText(/open any durable asset/i))
       .getAllByRole('option')
       .map((option) => (option as HTMLOptionElement).value)
-    expect(options).toEqual(expect.arrayContaining(['KB-0099', 'WIL-3DP-001', 'WS-0301', 'MON-0031']))
+    expect(options.sort()).toEqual(durable.sort())
   })
 
-  it('the condemnation form can be printed or saved as PDF from the browser', async () => {
-    const { user } = await renderApp('/central/repairs')
-    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
-    await user.click(screen.getByRole('button', { name: /view condemnation form/i }))
+  it('the condemnation form opens as the server’s pre-filled PDF', async (context) => {
+    const [recommendation] = await read<Condemnation[]>('custodian', '/condemnations')
+    if (!recommendation) context.skip('No condemnation is on the server.')
+    const { user, backend } = await renderApp('/central/repairs')
+    await openAsset(user, recommendation.assetId)
+    const tab = { location: { href: '' }, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+
+    await user.click(screen.getAllByRole('button', { name: /view condemnation form/i })[0])
     const form = await screen.findByRole('dialog', { name: /condemnation & disposal form/i })
-    for (const label of ['Property tag / asset ID', 'Description', 'Serial number', 'Location / custodian', 'Replacement value', 'Calculated BER', 'Threshold', 'Decision']) {
-      expect(formValue(form, label)).toBeTruthy()
-    }
-    expect(within(form).getByText(/maintenance expense ledger/i)).toBeInTheDocument()
+    expect(within(form).getByText('Property tag / asset ID', { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+      recommendation.assetId,
+    )
     await user.click(within(form).getByRole('button', { name: /print or save as pdf/i }))
-    expect(print).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(tab.location.href).toMatch(/^blob:/))
+    expect(backend.callsTo('GET', `/condemnations/${recommendation.id}/pdf`)[0].status).toBe(200)
+  })
+
+  it.skipIf(!destructive)('a quote under the threshold is approved by the server; the unit is UNDER_REPAIR, then returns to service', async () => {
+    const { unit, value, cumulative, threshold } = await quotableUnit()
+    const quote = Math.max(1, Math.floor(((threshold / 100) * value - cumulative) / 4))
+    const { user, backend } = await renderApp('/central/repairs')
+    await openAsset(user, unit.assetId)
+    await enterQuote(user, String(quote))
+    await user.click(screen.getByRole('button', { name: /approve repair/i }))
+
+    await waitFor(() => expect(backend.callsTo('POST', `/units/${unit.assetId}/repairs`)[0]?.status).toBe(200))
+    const [sent] = backend.callsTo('POST', `/units/${unit.assetId}/repairs`)
+    expect(sent.body).toEqual({ quoteAmount: quote, repairable: true })
+    expect(sent.response).toMatchObject({ outcome: 'REPAIR_APPROVED', healthState: 'UNDER_REPAIR' })
+    expect(await screen.findByText(/is UNDER_REPAIR at/)).toBeInTheDocument()
+
+    await user.click(await screen.findByRole('button', { name: /mark repaired/i }))
+    await waitFor(() =>
+      expect(backend.callsTo('POST', `/repairs/${unit.assetId}/return-to-service`)[0]?.status).toBe(200),
+    )
+    const after = (await readAll<UnitRow>('custodian', '/units')).find((entry) => entry.assetId === unit.assetId)!
+    expect(after.healthState).toBe('OPERATIONAL')
+    expect(Number(after.cumulativeRepairCost)).toBeCloseTo(cumulative + quote, 2)
   })
 })
 
 describe('TC-14 custodian decision on a condemnation recommendation', () => {
-  it('an override without a reason is refused', async () => {
-    const { user } = await renderApp('/central/repairs')
+  async function openRecommendation(user: UserEvent) {
+    const [open] = await read<Condemnation[]>('custodian', '/condemnations?status=RECOMMENDED')
+    if (open) await openAsset(user, open.assetId)
+    return open
+  }
+
+  it('an override without a reason is refused and nothing is sent', async (context) => {
+    const { user, backend } = await renderApp('/central/repairs')
+    const open = await openRecommendation(user)
+    if (!open) context.skip('No recommendation is waiting on the server.')
     await user.click(screen.getByRole('button', { name: /override — repair/i }))
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: /override & approve repair/i }))
     expect(within(dialog).getByText(/give a reason of at least 10 characters/i)).toBeInTheDocument()
+    expect(backend.callsTo('PUT', /\/condemnations\/.+\/decision/)).toHaveLength(0)
     expect(screen.getByText('RECOMMENDED · AWAITING CUSTODIAN')).toBeInTheDocument()
   })
 
-  it('an override with a reason is saved as OVERRIDDEN and the unit stays in repair', async () => {
-    const { user } = await renderApp('/central/repairs')
-    await user.click(screen.getByRole('button', { name: /override — repair/i }))
+  it.skipIf(!destructive)('"not repairable" only recommends; an override with a reason keeps the unit in repair', async () => {
+    const { unit } = await quotableUnit()
+    const { user, backend } = await renderApp('/central/repairs')
+    await openAsset(user, unit.assetId)
+    await user.click(screen.getByRole('button', { name: 'Not repairable' }))
+    await user.click(screen.getByRole('button', { name: /send condemnation recommendation/i }))
+    await waitFor(() => expect(backend.callsTo('POST', `/units/${unit.assetId}/repairs`)[0]?.status).toBe(200))
+    expect(backend.callsTo('POST', `/units/${unit.assetId}/repairs`)[0].response).toMatchObject({ outcome: 'RECOMMENDED' })
+    await user.click(screen.getByRole('button', { name: /close/i }))
+
+    await user.click(await screen.findByRole('button', { name: /override — repair/i }))
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText(/reason for overriding/i), 'Mainboard is under supplier warranty.')
     await user.click(within(dialog).getByRole('button', { name: /override & approve repair/i }))
-    expect(screen.getAllByText('OVERRIDDEN · REPAIR').length).toBeGreaterThan(0)
-    expect(screen.getByText(/Reason: Mainboard is under supplier warranty\./)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /mark repaired/i })).toBeInTheDocument()
+    await waitFor(() => expect(backend.callsTo('PUT', /\/condemnations\/.+\/decision/)[0]?.status).toBe(200))
+    expect(backend.callsTo('PUT', /\/condemnations\/.+\/decision/)[0].body).toEqual({
+      decision: 'OVERRIDE',
+      reason: 'Mainboard is under supplier warranty.',
+    })
+    expect((await screen.findAllByText('OVERRIDDEN · REPAIR')).length).toBeGreaterThan(0)
+    expect(await screen.findByText(/Reason: Mainboard is under supplier warranty\./)).toBeInTheDocument()
+    const after = (await readAll<UnitRow>('custodian', '/units')).find((entry) => entry.assetId === unit.assetId)!
+    expect(after.healthState).toBe('UNDER_REPAIR')
   })
 
-  it('approving the recommendation condemns and retires the unit, and it shows as retired in the ledger', async () => {
-    const { user } = await renderApp('/central/repairs')
+  it.skipIf(!destructive)('approving a recommendation condemns and retires the unit on the server', async (context) => {
+    const { user, backend } = await renderApp('/central/repairs')
+    const open = await openRecommendation(user)
+    if (!open) context.skip('No recommendation is waiting on the server.')
     await user.click(screen.getByRole('button', { name: /approve condemnation/i }))
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /approve & retire unit/i }))
-    expect(await screen.findByText('WIL-3DP-002 is CONDEMNED / BER and RETIRED')).toBeInTheDocument()
-    expect(screen.getAllByText('APPROVED · CONDEMNED').length).toBeGreaterThan(0)
-
-    await user.click(screen.getByRole('link', { name: /master ledger/i }))
-    await user.type(screen.getByLabelText(/search asset id or item/i), 'WIL-3DP-002')
-    const row = screen.getByText('WIL-3DP-002', { selector: 'span' }).closest('tr')!
-    expect(row).toHaveTextContent('RETIRED')
+    await waitFor(() => expect(backend.callsTo('PUT', `/condemnations/${open.id}/decision`)[0]?.status).toBe(200))
+    expect(await screen.findByText(`${open.assetId} is CONDEMNED / BER and RETIRED`)).toBeInTheDocument()
+    const after = (await readAll<UnitRow>('custodian', '/units')).find((entry) => entry.assetId === open.assetId)!
+    expect(after).toMatchObject({ inventoryStatus: 'RETIRED', healthState: 'CONDEMNED_BER' })
   })
 
   it('a lab user cannot open Repair & BER', async () => {

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, FileText, Lock, RotateCcw, Wrench } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
-import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { errorMessage, openFile, post, put } from '../lib/api'
 import { formatPeso, healthStatus } from '../lib/lab'
 import { usePageTitle } from '../lib/usePageTitle'
 import { cn } from '../lib/utils'
-import type { SeedCondemnation } from '../types'
+import type { SeedCondemnation, SeedRepair } from '../types'
 import { Badge, type BadgeTone } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -27,11 +27,21 @@ const recommendationLabel = (status: SeedCondemnation['status']) =>
       ? 'OVERRIDDEN · REPAIR'
       : 'RECOMMENDED · AWAITING CUSTODIAN'
 
+/** POST /units/{assetId}/repairs: what the server decided for a quote. */
+interface RepairResult {
+  outcome: 'REPAIR_APPROVED' | 'RECOMMENDED'
+  berPct: number
+  thresholdPct: number
+  condemnationId: string | null
+}
+
+const unitPath = (assetId: string) => encodeURIComponent(assetId)
+
 export function RepairBer() {
   usePageTitle('Central · Repair & BER')
-  const { data, dispatch } = useAppData()
-  const { user } = useAuth()
+  const { data, reload } = useAppData()
   const { showToast } = useToast()
+  const [busy, setBusy] = useState(false)
 
   const policy = data.policy
   const threshold = policy.berThresholdPct
@@ -86,11 +96,12 @@ export function RepairBer() {
   }
 
   const item = data.items.find((entry) => entry.itemId === selected.itemId)
-  const replacementValue = item?.replacementValue ?? 0
-  const repairs = data.repairs.filter((repair) => repair.assetId === selected.assetId)
-  const cumulative = repairs
-    .filter((repair) => repair.decision === 'APPROVED')
-    .reduce((total, repair) => total + repair.cost, 0)
+  // The server's figures (GET /units) are the ones BER is decided on; the item list is a fallback.
+  const replacementValue = selected.replacementValue ?? item?.replacementValue ?? 0
+  const ledger = data.repairs.filter((repair) => repair.assetId === selected.assetId)
+  const cumulative =
+    selected.cumulativeRepairCost ??
+    ledger.filter((repair) => repair.decision === 'APPROVED').reduce((total, repair) => total + repair.cost, 0)
   const quoteNumber = Number(quote)
   const quoteValid = quote.trim() !== '' && Number.isFinite(quoteNumber) && quoteNumber > 0
   const ber = quoteValid
@@ -110,6 +121,24 @@ export function RepairBer() {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
   const recommendationPending = recommendation?.status === 'RECOMMENDED'
   const recommendationOverridden = recommendation?.status === 'OVERRIDDEN'
+  // A quote waiting on the Custodian is not in the ledger yet; show it as the last line.
+  const pendingLine: SeedRepair[] =
+    recommendationPending && recommendation.quoteAmount
+      ? [
+          {
+            repairId: `${recommendation.id}-quote`,
+            assetId: selected.assetId,
+            when: 'Pending',
+            what: `Quote awaiting the Custodian’s decision (${recommendation.id})`,
+            cost: recommendation.quoteAmount,
+            decision: 'PENDING_DECISION',
+            createdAt: recommendation.createdAt,
+          },
+        ]
+      : []
+  const repairs = [...ledger, ...pendingLine]
+  // After an override the repair runs on; that card offers the return to service.
+  const repairAfterOverride = recommendationOverridden && underRepair
   const formNo = recommendation?.formNo ?? 'CD-2026-00XX'
   const formBer = recommendation?.berPct ?? ber
   const overrideError =
@@ -121,30 +150,14 @@ export function RepairBer() {
     const unitRepairs = data.repairs.filter(
       (repair) => repair.assetId === unit.assetId && repair.decision === 'APPROVED',
     )
-    const unitCumulative = unitRepairs.reduce((total, repair) => total + repair.cost, 0)
+    const unitCumulative =
+      unit.cumulativeRepairCost ?? unitRepairs.reduce((total, repair) => total + repair.cost, 0)
     const unitItem = data.items.find((entry) => entry.itemId === unit.itemId)
-    const unitValue = unitItem?.replacementValue ?? 0
+    const unitValue = unit.replacementValue ?? unitItem?.replacementValue ?? 0
     const unitPercent = unitValue ? (unitCumulative / unitValue) * 100 : 0
     const health = healthStatus(unit.healthState)
     return { unit, unitCumulative, unitPercent, unitValue, health }
   })
-
-  function logAudit(action: string, entityId: string, detail: string) {
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Property Custodian',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action,
-        entityType: 'UNIT',
-        entityId,
-        detail,
-      },
-    })
-  }
 
   function selectAsset(id: string) {
     setSelectedId(id)
@@ -156,40 +169,59 @@ export function RepairBer() {
     setOverrideReason('')
   }
 
+  /** Runs one server call, then reloads units, repairs, condemnations and the audit log. */
+  async function save(failTitle: string, call: () => Promise<void>) {
+    setBusy(true)
+    try {
+      await call()
+      await reload()
+    } catch (error) {
+      showToast('error', failTitle, errorMessage(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** POST /units/{assetId}/repairs. The server computes BER and decides the outcome. */
+  function logQuote(quoteAmount: number | null, isRepairable: boolean) {
+    return save('Quote not saved', async () => {
+      const result = await post<RepairResult>(`/units/${unitPath(selected.assetId)}/repairs`, {
+        quoteAmount,
+        repairable: isRepairable,
+      })
+      setQuote('')
+      setTried(false)
+      if (result.outcome === 'REPAIR_APPROVED') {
+        showToast(
+          'success',
+          'Repair approved',
+          `${selected.assetId} is UNDER_REPAIR at ${percent(result.berPct)} BER, below the ${result.thresholdPct}% threshold. It returns to service with the same asset ID and history.`,
+        )
+      } else {
+        setShowForm(true)
+        showToast(
+          'info',
+          'Recommendation sent to the Custodian',
+          `${selected.assetId} is at ${percent(result.berPct)} BER. Condemnation ${result.condemnationId} is only a recommendation: approve it or override it with a reason.`,
+        )
+      }
+    })
+  }
+
   function approveRepair() {
     if (!quoteValid) {
       setTried(true)
       return
     }
-    dispatch({
-      type: 'unit/patch',
-      id: selected.assetId,
-      patch: { healthState: 'UNDER_REPAIR' },
-    })
-    dispatch({
-      type: 'repair/add',
-      repair: {
-        repairId: `RP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-        assetId: selected.assetId,
-        when: 'Just now',
-        what: 'Approved repair (quote)',
-        cost: quoteNumber,
-        decision: 'APPROVED',
-        createdAt: new Date().toISOString(),
-      },
-    })
-    logAudit(
-      'REPAIR_APPROVED',
-      selected.assetId,
-      `${selected.assetId} repair approved at ${percent(ber)} BER, below the ${threshold}% threshold.`,
-    )
-    setQuote('')
-    setTried(false)
-    showToast(
-      'success',
-      'Repair approved',
-      `${selected.assetId} moved to UNDER_REPAIR; it returns to service with the same asset ID and history.`,
-    )
+    void logQuote(quoteNumber, true)
+  }
+
+  function recommendCondemnation() {
+    if (repairable && !quoteValid) {
+      setTried(true)
+      return
+    }
+    void logQuote(quoteValid ? quoteNumber : null, repairable)
   }
 
   function returnToService() {
@@ -201,151 +233,59 @@ export function RepairBer() {
       )
       return
     }
-    dispatch({
-      type: 'unit/patch',
-      id: selected.assetId,
-      patch: { healthState: 'OPERATIONAL' },
-    })
-    logAudit(
-      'RETURNED_TO_SERVICE',
-      selected.assetId,
-      `${selected.assetId} returned to OPERATIONAL with the same asset ID, QR code and repair history.`,
-    )
-    setQuote('')
-    showToast(
-      'success',
-      'Returned to service',
-      `${selected.assetId} is OPERATIONAL with the same asset ID, QR code and repair history.`,
-    )
-  }
-
-  function recommendCondemnation() {
-    if (repairable && !quoteValid) {
-      setTried(true)
-      return
-    }
-    const nextNumber =
-      data.condemnations.reduce((max, entry) => {
-        const value = Number(entry.id.match(/(\d+)$/)?.[1] ?? 0)
-        return Number.isFinite(value) ? Math.max(max, value) : max
-      }, 0) + 1
-    const id = `CD-2026-${String(nextNumber).padStart(4, '0')}`
-    const condemnation: SeedCondemnation = {
-      id,
-      assetId: selected.assetId,
-      berPct: Math.round(ber * 100) / 100,
-      status: 'RECOMMENDED',
-      decidedBy: null,
-      decisionReason: null,
-      decidedAt: null,
-      formNo: id,
-      createdAt: new Date().toISOString(),
-    }
-    dispatch({ type: 'condemnation/recommend', condemnation })
-    if (quoteValid) {
-      const pending = data.repairs.some(
-        (repair) =>
-          repair.assetId === selected.assetId &&
-          repair.decision === 'PENDING_DECISION',
+    void save('Not returned to service', async () => {
+      await post(`/repairs/${unitPath(selected.assetId)}/return-to-service`)
+      setQuote('')
+      showToast(
+        'success',
+        'Returned to service',
+        `${selected.assetId} is OPERATIONAL with the same asset ID, QR code and repair history.`,
       )
-      if (!pending) {
-        dispatch({
-          type: 'repair/add',
-          repair: {
-            repairId: `RP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-            assetId: selected.assetId,
-            when: 'Just now',
-            what: 'Pending repair quote',
-            cost: quoteNumber,
-            decision: 'PENDING_DECISION',
-            createdAt: new Date().toISOString(),
-          },
-        })
-      }
-    }
-    logAudit(
-      'CONDEMNATION_RECOMMENDED',
-      selected.assetId,
-      `Condemnation recommendation ${id} created for ${selected.assetId} at ${percent(ber)} BER (threshold ${threshold}%). The system did not condemn the unit.`,
-    )
-    setShowForm(true)
-    showToast(
-      'info',
-      'Recommendation sent to the Custodian',
-      `${selected.assetId} is not condemned automatically. Approve the recommendation or override it with a reason.`,
-    )
+    })
   }
 
   function approveCondemnation() {
     if (!recommendation || recommendation.status !== 'RECOMMENDED') return
-    dispatch({
-      type: 'condemnation/decide',
-      id: recommendation.id,
-      status: 'APPROVED',
-      decidedBy: user?.name ?? 'Property Custodian',
-      reason: null,
+    void save('Condemnation not approved', async () => {
+      await put(`/condemnations/${encodeURIComponent(recommendation.id)}/decision`, { decision: 'APPROVE' })
+      setConfirmApproveOpen(false)
+      setShowForm(true)
+      showToast(
+        'success',
+        `${selected.assetId} condemned`,
+        `${recommendation.id} approved; the unit is RETIRED and the form is ready to print.`,
+      )
     })
-    dispatch({
-      type: 'unit/patch',
-      id: selected.assetId,
-      patch: { healthState: 'CONDEMNED_BER', inventoryStatus: 'RETIRED' },
-    })
-    logAudit(
-      'CONDEMNATION_APPROVED',
-      selected.assetId,
-      `${selected.assetId} condemned via ${recommendation.id}; inventory status RETIRED and the unit can never be issued again.`,
-    )
-    setConfirmApproveOpen(false)
-    setShowForm(true)
-    showToast(
-      'success',
-      `${selected.assetId} condemned`,
-      `${recommendation.id} approved; the unit is RETIRED and the form is ready to print.`,
-    )
   }
 
   function overrideCondemnation() {
     if (!recommendation || recommendation.status !== 'RECOMMENDED') return
     setOverrideTried(true)
     if (overrideReason.trim().length < 10) return
+    void save('Override not saved', async () => {
+      await put(`/condemnations/${encodeURIComponent(recommendation.id)}/decision`, {
+        decision: 'OVERRIDE',
+        reason: overrideReason.trim(),
+      })
+      setOverrideOpen(false)
+      setOverrideTried(false)
+      setOverrideReason('')
+      showToast(
+        'success',
+        'Condemnation overridden',
+        `${selected.assetId} stays in repair and the override reason is recorded.`,
+      )
+    })
+  }
 
-    dispatch({
-      type: 'condemnation/decide',
-      id: recommendation.id,
-      status: 'OVERRIDDEN',
-      decidedBy: user?.name ?? 'Property Custodian',
-      reason: overrideReason.trim(),
-    })
-    data.repairs
-      .filter(
-        (repair) =>
-          repair.assetId === selected.assetId &&
-          repair.decision === 'PENDING_DECISION',
-      )
-      .forEach((repair) =>
-        dispatch({
-          type: 'repair/decide',
-          id: repair.repairId,
-          decision: 'APPROVED',
-        }),
-      )
-    dispatch({
-      type: 'unit/patch',
-      id: selected.assetId,
-      patch: { healthState: 'UNDER_REPAIR' },
-    })
-    logAudit(
-      'CONDEMNATION_OVERRIDDEN',
-      selected.assetId,
-      `${selected.assetId} condemnation ${recommendation.id} overridden: ${overrideReason.trim()}. Repair approved and unit set UNDER_REPAIR.`,
-    )
-    setOverrideOpen(false)
-    setOverrideTried(false)
-    setOverrideReason('')
-    showToast(
-      'success',
-      'Condemnation overridden',
-      `${selected.assetId} stays in repair and the override reason is recorded.`,
+  /** The server's pre-filled form (GET /condemnations/{id}/pdf); the preview prints when there is none. */
+  function printForm() {
+    if (!recommendation) {
+      window.print()
+      return
+    }
+    openFile('GET', `/condemnations/${encodeURIComponent(recommendation.id)}/pdf`).catch((error: unknown) =>
+      showToast('error', 'Form not opened', errorMessage(error)),
     )
   }
 
@@ -561,7 +501,7 @@ export function RepairBer() {
             </Card>
           ) : null}
 
-          {!condemned && !recommendation ? (
+          {!condemned && !recommendationPending ? (
             <Card className="flex flex-col gap-4 p-5">
               <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
                 Log repair quote
@@ -663,27 +603,27 @@ export function RepairBer() {
 
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {canRepair ? (
-                  <Button onClick={approveRepair}>
+                  <Button onClick={approveRepair} disabled={busy}>
                     <Wrench className="h-4 w-4" aria-hidden="true" />
                     Approve repair → UNDER_REPAIR
                   </Button>
                 ) : null}
                 {blocked ? (
-                  <Button variant="danger" onClick={recommendCondemnation}>
+                  <Button variant="danger" onClick={recommendCondemnation} disabled={busy}>
                     <FileText className="h-4 w-4" aria-hidden="true" />
                     Send condemnation recommendation
                   </Button>
                 ) : null}
               </div>
 
-              {underRepair && !recommendationPending ? (
+              {underRepair && !repairAfterOverride ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-3.5">
                   <span className="max-w-md text-[13px] leading-relaxed text-muted">
                     {blocked
                       ? `The pending quote is at or above the ${threshold}% BER limit. Clear or reduce it before returning the asset to service.`
                       : 'Repair completed? Return this asset to service with the same asset ID, QR code and history.'}
                   </span>
-                  <Button onClick={returnToService} disabled={blocked}>
+                  <Button onClick={returnToService} disabled={blocked || busy}>
                     Mark repaired · return to service
                   </Button>
                 </div>
@@ -691,7 +631,7 @@ export function RepairBer() {
             </Card>
           ) : null}
 
-          {recommendationOverridden ? (
+          {repairAfterOverride ? (
             <Card className="flex flex-col gap-3 p-5">
               <h2 className="text-base font-bold tracking-[-0.01em] text-ink">
                 Repair after override
@@ -700,7 +640,7 @@ export function RepairBer() {
                 The Custodian overrode the recommendation and approved repair. Return the asset to
                 service when the repair is complete; the same asset ID, QR code and history remain.
               </p>
-              <Button onClick={returnToService} disabled={blocked} className="self-start">
+              <Button onClick={returnToService} disabled={blocked || busy} className="self-start">
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 Mark repaired · return to service
               </Button>
@@ -742,7 +682,7 @@ export function RepairBer() {
             <Button variant="secondary" onClick={() => setConfirmApproveOpen(false)}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={approveCondemnation}>
+            <Button variant="danger" onClick={approveCondemnation} disabled={busy}>
               Approve &amp; retire unit
             </Button>
           </>
@@ -773,7 +713,9 @@ export function RepairBer() {
             <Button variant="secondary" onClick={() => setOverrideOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={overrideCondemnation}>Override &amp; approve repair</Button>
+            <Button onClick={overrideCondemnation} disabled={busy}>
+              Override &amp; approve repair
+            </Button>
           </>
         }
       >
@@ -813,7 +755,7 @@ export function RepairBer() {
             <Button variant="secondary" onClick={() => setShowForm(false)}>
               Close
             </Button>
-            <Button onClick={() => window.print()}>
+            <Button onClick={printForm}>
               <FileText className="h-4 w-4" aria-hidden="true" />
               Print or save as PDF
             </Button>

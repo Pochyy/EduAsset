@@ -54,6 +54,10 @@ export interface SeedUnit {
   /** True once the unit has been issued at least once. */
   issuedEver: boolean
   pendingDisbursement: boolean
+  /** GET /units: repair spend so far, in PHP (the BER numerator before a new quote). */
+  cumulativeRepairCost?: number | null
+  /** GET /units: the item's replacement value (or unit cost), in PHP: what BER divides by. */
+  replacementValue?: number | null
 }
 
 export interface SeedMachineSlot {
@@ -172,6 +176,8 @@ export interface SeedCondemnation {
   decidedAt: string | null
   formNo: string
   createdAt: string
+  /** The quote behind the recommendation (GET /condemnations); null for "not repairable". */
+  quoteAmount?: number | null
 }
 
 export interface SeedWorkOrder {

@@ -14,6 +14,8 @@ import java.time.LocalDate;
  *                             of the same item reports the same value
  * @param qrPayload            {@code /items/{assetId}}; never encodes status (FR-3.03)
  * @param cumulativeRepairCost total repair spend so far, in PHP, the input to the BER check
+ * @param replacementValue     the item's replacement value (its unit cost when none is set), in
+ *                             PHP: what BER divides by (FR-3.14)
  */
 public record UnitDto(
         String assetId,
@@ -33,5 +35,6 @@ public record UnitDto(
         boolean pendingDisbursement,
         boolean requireOneToOne,
         String qrPayload,
-        BigDecimal cumulativeRepairCost) {
+        BigDecimal cumulativeRepairCost,
+        BigDecimal replacementValue) {
 }

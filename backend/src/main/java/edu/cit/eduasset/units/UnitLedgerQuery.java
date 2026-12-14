@@ -30,7 +30,8 @@ class UnitLedgerQuery {
                    u.inventory_status, u.health_state, u.delivery_record_id, d.delivered_on,
                    u.serial_number, u.issued_ever, u.linked_machine_id, u.slot_id,
                    u.pending_disbursement, i.require_one_to_one, u.qr_payload,
-                   u.cumulative_repair_cost
+                   u.cumulative_repair_cost,
+                   COALESCE(i.replacement_value, i.unit_cost) AS replacement_value
               FROM units u
               JOIN items i ON i.item_id = u.item_id
               JOIN delivery_records d ON d.delivery_record_id = u.delivery_record_id
@@ -62,7 +63,8 @@ class UnitLedgerQuery {
                 rs.getBoolean("pending_disbursement"),
                 rs.getBoolean("require_one_to_one"),
                 rs.getString("qr_payload"),
-                rs.getBigDecimal("cumulative_repair_cost"));
+                rs.getBigDecimal("cumulative_repair_cost"),
+                rs.getBigDecimal("replacement_value"));
     };
 
     private static final RowMapper<UnitDetailDto.HistoryEntry> HISTORY = (rs, n) ->

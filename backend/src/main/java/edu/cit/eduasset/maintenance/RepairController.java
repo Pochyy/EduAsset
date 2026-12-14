@@ -5,6 +5,7 @@ import edu.cit.eduasset.common.PdfService;
 import edu.cit.eduasset.maintenance.RepairDtos.CondemnationDto;
 import edu.cit.eduasset.maintenance.RepairDtos.DecisionRequest;
 import edu.cit.eduasset.maintenance.RepairDtos.RepairHistory;
+import edu.cit.eduasset.maintenance.RepairDtos.RepairLogEntry;
 import edu.cit.eduasset.maintenance.RepairDtos.RepairQuoteRequest;
 import edu.cit.eduasset.maintenance.RepairDtos.RepairResult;
 import jakarta.validation.Valid;
@@ -48,6 +49,11 @@ public class RepairController {
     @GetMapping("/units/{assetId}/repairs")
     public RepairHistory history(@PathVariable String assetId) {
         return repairs.history(assetId);
+    }
+
+    @GetMapping("/repairs")
+    public List<RepairLogEntry> log() {
+        return repairs.log();
     }
 
     @PostMapping("/repairs/{assetId}/return-to-service")

@@ -6,10 +6,13 @@ import { get, getAllPages } from '../lib/api'
 import type { ForecastRow } from './reorder'
 import type {
   AuthUser,
+  CondemnationStatus,
   PolicySettings,
   SeedAuditEntry,
   SeedAuditFlag,
+  SeedCondemnation,
   SeedLot,
+  SeedRepair,
   SeedRequisition,
   SeedTurnover,
   SeedUnit,
@@ -35,6 +38,7 @@ export interface UnitDto {
   requireOneToOne: boolean
   qrPayload: string
   cumulativeRepairCost: number | null
+  replacementValue: number | null
 }
 
 export interface RequisitionDto {
@@ -111,6 +115,57 @@ export const toUnit = (u: UnitDto): SeedUnit => ({
   slotId: u.slotId,
   issuedEver: u.issuedEver,
   pendingDisbursement: u.pendingDisbursement,
+  cumulativeRepairCost: u.cumulativeRepairCost == null ? null : Number(u.cumulativeRepairCost),
+  replacementValue: u.replacementValue == null ? null : Number(u.replacementValue),
+})
+
+/** GET /repairs: one line of a unit's maintenance expense ledger. */
+export interface RepairLogDto {
+  repairId: string
+  assetId: string
+  whenLabel: string
+  description: string
+  cost: number
+  decision: string
+  createdAt: string
+}
+
+/** GET /condemnations. */
+export interface CondemnationDto {
+  id: string
+  assetId: string
+  formNo: string
+  berPct: number
+  status: CondemnationStatus
+  quoteAmount: number | null
+  createdAt: string
+  decidedBy: string | null
+  decisionReason: string | null
+  decidedAt: string | null
+}
+
+// Every server ledger line is a decided cost (pending quotes stay on the condemnation).
+export const toRepair = (r: RepairLogDto): SeedRepair => ({
+  repairId: r.repairId,
+  assetId: r.assetId,
+  when: r.whenLabel,
+  what: r.description,
+  cost: Number(r.cost),
+  decision: 'APPROVED',
+  createdAt: r.createdAt,
+})
+
+export const toCondemnation = (c: CondemnationDto): SeedCondemnation => ({
+  id: c.id,
+  assetId: c.assetId,
+  berPct: Number(c.berPct),
+  status: c.status,
+  decidedBy: c.decidedBy,
+  decisionReason: c.decisionReason,
+  decidedAt: c.decidedAt,
+  formNo: c.formNo,
+  createdAt: c.createdAt,
+  quoteAmount: c.quoteAmount == null ? null : Number(c.quoteAmount),
 })
 
 export const toRequisition = (r: RequisitionDto): SeedRequisition => ({
@@ -200,6 +255,9 @@ export interface RemoteSnapshot {
   auditLog?: SeedAuditEntry[]
   policy?: PolicySettings
   forecast?: ForecastDto[]
+  /** GET /repairs and GET /condemnations (custodian): the Repair & BER screen. */
+  repairs?: SeedRepair[]
+  condemnations?: SeedCondemnation[]
 }
 
 /** Fetches everything the signed-in role is allowed to read. */
@@ -209,7 +267,7 @@ export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
   const isLab = role === 'LAB_ASSISTANT' || role === 'LAB_MANAGER'
   const canSeeOps = isCustodian || isLab
 
-  const [units, requisitions, turnovers, workOrders, auditFlags, policy, forecast, lots, auditLog] =
+  const [units, requisitions, turnovers, workOrders, auditFlags, policy, forecast, lots, auditLog, repairs, condemnations] =
     await Promise.all([
       getAllPages<UnitDto>('/units'),
       canSeeOps ? getAllPages<RequisitionDto>('/requisitions') : undefined,
@@ -224,6 +282,8 @@ export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
       isCustodian
         ? get<{ content: Array<Omit<SeedAuditEntry, 'actor'> & { actorName: string }> }>('/audit-log?size=20')
         : undefined,
+      isCustodian ? get<RepairLogDto[]>('/repairs') : undefined,
+      isCustodian ? get<CondemnationDto[]>('/condemnations') : undefined,
     ])
 
   return {
@@ -236,6 +296,8 @@ export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
     policy: policy ? toPolicy(policy) : undefined,
     forecast,
     lots,
+    repairs: repairs?.map(toRepair),
+    condemnations: condemnations?.map(toCondemnation),
     auditLog: auditLog?.content.map((entry) => ({ ...entry, actor: entry.actorName, detail: entry.detail ?? '' })),
   }
 }

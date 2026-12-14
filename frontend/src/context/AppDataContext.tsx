@@ -118,8 +118,8 @@ interface AppDataContextValue {
 
 // Units, requisitions, turnovers, work orders and audit flags come from the backend and start
 // empty, as do lots (GET /lots). Items and machine slots are reference data (the same file seeds
-// the database). Repairs,
-// replacements and condemnations still use seed data on screen; the custodian's audit log loads
+// the database). Repairs and condemnations load from GET /repairs and GET /condemnations, and the
+// Verified Replacement screen reads GET /replacements itself; the custodian's audit log loads
 // from GET /audit-log.
 const initialData: AppData = {
   units: [],
@@ -127,10 +127,10 @@ const initialData: AppData = {
   machineSlots: seed.machineSlots,
   requisitions: [],
   turnovers: [],
-  replacements: seed.replacements,
-  repairs: seed.repairs,
+  replacements: [],
+  repairs: [],
   lots: [],
-  condemnations: seed.condemnations,
+  condemnations: [],
   workOrders: [],
   auditFlags: [],
   auditLog: [],
