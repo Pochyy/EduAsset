@@ -60,6 +60,13 @@ eduasset:
     timeout-seconds: 10
     # Estimated cost of one suggestion in pesos, counted against policy.aiMonthlyCap (FR-4.09).
     cost-per-request-php: ${VISION_AI_COST_PER_REQUEST_PHP:0.10}
+  # Nightly pg_dump (NFR-R4, SDD 7.3). Off unless BACKUP_ENABLED=true; needs pg_dump 17+ installed.
+  backup:
+    enabled: ${BACKUP_ENABLED:false}
+    pg-dump: ${BACKUP_PG_DUMP:pg_dump}
+    dir: ${BACKUP_DIR:backups}
+    retention-days: 30
+    cron: "0 0 3 * * *"
   seed:
     # Read only by the dev profile.
     path: ${SEED_DATA_PATH:../docs/SEED-DATA.json}

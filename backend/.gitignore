@@ -33,3 +33,7 @@ build/
 .vscode/
 target/
 .env
+
+# Database dumps from BackupJob (NFR-R4): real data, never commit.
+backups/
+*.dump

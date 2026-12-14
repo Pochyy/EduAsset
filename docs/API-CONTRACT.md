@@ -362,6 +362,13 @@ never encoded.
 If `recurring = true`: set `NEEDS_MAINTENANCE` and create a work order (`TICKET_DISPATCHED`), per FR-3.11.
 
 ### `GET /work-orders?status=`
+> **As built (group 7).** Custodian only. `POST /units/{assetId}/repairs` `{ quoteAmount?, repairable, description? }`
+> returns `{ outcome: "REPAIR_APPROVED" | "RECOMMENDED", berPct, thresholdPct, quoteAmount, cumulativeRepairCost,
+> replacementValue, quoteId, repairId?, condemnationId?, formNo?, healthState }`. A quote is required when
+> `repairable`; a consumable or a retired unit is `409`; a unit with an open recommendation is `409`.
+> Also: `GET /units/{assetId}/repairs` (ledger and condemnations), `GET /condemnations?status=`,
+> `GET /condemnations/{id}`. Repair IDs are `RP-0001`…, quotes `QT-0001`…, condemnations `CD-<year>-<nnnn>`.
+
 ### `POST /units/{assetId}/repairs`
 Body: `{ "quoteAmount": 5000, "repairable": true }`. Stores the pending quote and computes
 `BER = ((cumulativeRepairCost + pendingQuote) / replacementValue) * 100` against
@@ -411,6 +418,16 @@ Returns lot records for low-value non-returned consumables below the policy cut-
 row and audit entry; never creates a per-unit QR code. Forecast stock for a lot item includes
 `qtyOnHand`. Quantity must be a whole number from 1 to `qtyOnHand`.
 
+> **As built (group 8).** `GET /replacements` and `GET /replacements/{id}` (custodian, second approver);
+> `POST /replacements` `{ oldAssetId, reason }` → `DRAFT`; `scan-old` → `OLD_UNIT_VERIFIED`; `verify-new`
+> → `{ valid: true, rules }`, or **`422 REPLACEMENT_RULE_FAILED`** (SDD §6.2) with one field error per failed rule
+> (`OLD_RETIRED`, `NEW_UNUSED`, `DELIVERED_AFTER_REQUEST`, `DIFFERENT_ID`) and `rules`; `submit` is multipart
+> `oldPhoto`, `newPhoto` (JPEG/PNG ≤ 5 MB) and `secondApproverId` (an active `SECOND_APPROVER`, not the submitter);
+> `confirm` only by that approver (`403` otherwise); `reject` `{ reason }` (custodian or approver). Confirm
+> retires the old unit (or leaves it `UNDER_REPAIR`) and puts the new one `IN_USE` at the old unit's location.
+> Flags: `DUPLICATE_REPLACEMENT` and `UNIT_AGE` at verify-new, `RETIRED_RESCAN` on a retired unit's scan,
+> `REJECTED_REPLACEMENT` on rejection.
+
 ### `GET /replacements/candidates?requestId=`
 Only `IN_STOCK` units with no issue/usage history and a delivery record dated after the request.
 
@@ -448,6 +465,9 @@ audit flag.
 ### `POST /reconciliation-sessions/{id}/finish`
 Compares scans with the room's expected units; returns `matched`, `missing`, `unexpected`, and creates
 one `RECONCILIATION` audit flag per discrepancy.
+
+> **As built (group 9).** `GET /audit-log?entityType=&entityId=&action=&since=&page=&size=` (custodian): the
+> audit log newest first, paged; read-only.
 
 ### `GET /audit-flags?type=&reviewed=`
 ### `POST /audit-flags/{id}/review`

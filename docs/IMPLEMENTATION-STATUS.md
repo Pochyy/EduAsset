@@ -140,30 +140,30 @@ NFR targets are unchanged.
 | NFR-P3 | AI within 10 s, then fallback | SD 9, §5.4 | Done (group 6): 5 s connect / 10 s read timeout, then 503 AI_UNAVAILABLE | Done: falls back to manual | — | TC-24, TC-20 |
 | NFR-S1 | Role-based access; lab users cannot approve | §7.1 | Done: Spring Security plus `@PreAuthorize` on each controller | Done: routes and menus by role | — | TC-21, TC-22, TC-23 |
 | NFR-S2 | Every entry has a user ID and timestamp | §7.2 | Done: `AuditLogService.record(actor, …)` | — | — | TC-21, TC-22, TC-23 |
-| NFR-S3 | Audit log uneditable | §4.4 | Partial: triggers in V1 block UPDATE/DELETE/TRUNCATE | — | The SDD's INSERT/SELECT-only grant for the `eduasset_app` role is absent (no GRANT in migrations) | TC-21, TC-22, TC-23 |
+| NFR-S3 | Audit log uneditable | §4.4 | Done (groups 1, 12): V1 triggers refuse UPDATE/DELETE/TRUNCATE on `audit_log` and `unit_history` for every role; V7 revokes the Supabase API roles; no write endpoint | — | A separate INSERT/SELECT-only `eduasset_app` login role is not created by migration (creating roles could fail on Supabase and stop the backend); can be added by hand if wanted | TC-21, TC-22, TC-23 |
 | NFR-S4 | AI key on the back end only | §6.3, §7.3 | Done (group 6): key read from `VISION_AI_API_KEY` (`backend/.env`, git-ignored); `AiProperties.toString` masks it | Done: no key in `frontend/` | — | TC-21, TC-22, TC-23 |
 | NFR-S5 | HTTPS; salted password hashes | §7.1, §7.3 | Partial: BCrypt via `PasswordEncoder` (`BE auth/AuthService`) | — | HTTPS (hosting; runs locally on http) | TC-21, TC-22, TC-23 |
 | NFR-R1 | Manual intake always available | SD 9, §5.4 | Done (group 4): manual registration saves through `POST /intake`, which does not depend on the AI | Done: "Register manually" path | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
 | NFR-R2 | Record-to-physical match rate; every status change audited | §5.3, §7.2 | Done: reconciliation and audited status changes | Done: match-rate table in `Reconciliation.tsx` | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
 | NFR-R3 | Status rules enforced on the server (409) | State 4, §4.3 | Done: `UnitStatusServiceImpl` | — | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
-| NFR-R4 | Nightly pg_dump, 30-day retention, monthly restore test | §7.3 | **Missing**: no backup job or script | — | Scheduled `pg_dump` job plus restore procedure | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+| NFR-R4 | Nightly pg_dump, 30-day retention, monthly restore test | §7.3 | Done (group 13): `config/BackupJob` nightly `pg_dump` (03:00 Manila), 30-day retention, audited; off unless `BACKUP_ENABLED=true`; restore test in `docs/BACKUP.md` | — | Install pg_dump 17+ and switch it on; run the monthly restore test | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
 | NFR-R5 | No database pausing during the pilot | §9 | Hosting decision (Supabase plan) | — | Not code | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
 | NFR-C1 | Forms carry the Property Office fields | §3.2, §8 | Done (groups 1, 7): PR PDF and condemnation PDF carry the SRS fields | Browser-printed condemnation form | Form names still "[form name]" in the SRS; front end prints the browser copy until wired | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
-| NFR-C2 | RA 10173: minimal data, role access, only item photos to the AI | §4.4 | Partial: minimal account data, role access | — | Row Level Security (no RLS in the migrations); AI gateway must send the photo only | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+| NFR-C2 | RA 10173: minimal data, role access, only item photos to the AI | §4.4 | Done (groups 6, 12): minimal account data; role access; only the item photo goes to the AI (group 6); V7 turns on Row Level Security for every table, closing Supabase's public API | — | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
 | NFR-H1 | Ordinary browser, printer and webcam | §6.3 | PR PDF on the server | Webcam scanning via `jsqr`; labels printed from the browser | Server-side label and condemnation PDFs (SDD) | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
 
 ## Summary
 
-86 requirements in total (66 FR, 20 NFR).
+86 requirements in total (66 FR, 20 NFR). Updated after build groups 1–13 on `feat/missing-requirements`.
 
 | Status | Count | Requirements |
 |---|---|---|
-| Done | 32 | FR-1.01, 1.03, 1.04, 1.06, 1.07, 1.09–1.15; FR-2.01, 2.03–2.09, 2.11 (2.01, 2.08, 2.09 need `fix/slot-lab-link` merged); FR-3.02, 3.03, 3.06, 3.10–3.12; NFR-U3, S1, S2, R2, R3 |
-| Partial | 22 | FR-1.02, **1.05**, 1.08, 1.16, 2.02, **2.10**; FR-3.01, 3.04, 3.05, **3.08**, 3.09, 3.24, 3.25, 3.26, **3.27**; NFR-P1, S3, S4, S5, C1, C2, H1 |
-| Back end missing (screen is local or simulated) | 27 | FR-3.07, 3.13–3.23, 3.28, 3.29; FR-4.01–4.10; NFR-P3, R1, R4 |
+| Done | 57 | All of Module 1 except the items below; all of Module 2; FR-3.01–3.04, 3.06–3.08, 3.10–3.12, 3.24, 3.25, 3.27, 3.28; all of Module 4 except FR-4.09's settings field; NFR-U3, P3, S1, S2, S4, R1–R3, C2 |
+| Back end done, screen still local | 13 | FR-3.09, 3.13–3.17, 3.29 (Repair & BER screen); FR-3.18–3.23 (Verified Replacement screen) |
+| Partial | 11 | FR-1.08 / NFR-P1 (re-measure p95 after the cache), FR-1.16 (no term-report screen), FR-3.05 (library differs from the matrix), FR-3.26 (endpoint names differ from the SDD), FR-4.09 (no cap field on the settings screen), NFR-S3 (no separate app role), NFR-S5 (HTTPS is hosting), NFR-R4 (switch the backup job on), NFR-C1 (form names still open in the SRS), NFR-H1 |
 | Not code (studies, load test or hosting) | 5 | NFR-U1, U2, U4, P2, R5 |
 
-In **bold**: requirements that were Done but became Partial because of the v1.0 wording (FR-1.05 lead-time limit, FR-2.10 defective unit retired, FR-3.08 IN_STOCK → RETIRED, FR-3.27 QR scans count as use).
+**No requirement is missing on the back end any more.** What remains is front-end wiring (Repair & BER, Verified Replacement, term report, AI cap setting), hosting (HTTPS, Supabase plan), switching on the backup job, and the studies and load test.
 
 ## Points to decide before building
 
