@@ -1,0 +1,200 @@
+# EduAsset implementation status
+
+Checked on 14 December 2026 against the documents, not the QA reports. Updated the same day for the v1.0 documents.
+
+## Sources
+
+**Requirements and design:**
+- `docs/EduAsset_SRS.docx`, **v1.0** (CIT-U CCS template; 13 transactions; requirements FR-1.01 … NFR-H1)
+- `docs/EduAsset_SDD.docx`, v1.0 (component descriptions, endpoint tables, screen map)
+- `docs/EduAsset_Proposal.docx`
+
+These replace the earlier `*_Revised.docx` files. The "Related TC" column follows the SRS v1.0 traceability table, which uses the STD numbering TC-01 … TC-30. No separate STD document is in the repo.
+
+### What changed in v1.0 (and what that means for the code)
+
+| Requirement | Change in the document | Effect on the code |
+|---|---|---|
+| FR-1.02 | Consumption is recorded on issue: by a unit scan, **or by entering the quantity issued from a lot**. SDD: `POST /issuances`. | Lot issuance is missing (back end), so is the endpoint. |
+| FR-1.05 | SDD: lead time "no longer limited to 14–21 days"; 14–21 is only the **default**. | **New gap:** both sides still refuse anything outside 14–21 (`ForecastSettingsRequest @Min(14) @Max(21)`, `ReorderAlerts.tsx` line 121). |
+| FR-2.10 | A defective-on-arrival unit is **set to RETIRED** with the reason "defective on arrival". | **New gap:** the exception takes only the new unit for an empty slot; the defective unit is never named or retired. |
+| FR-2.11 | A partial spool swap goes through the normal approval and is not an exception. | Already how it works. No change. |
+| FR-3.08 | **IN_STOCK → RETIRED is now allowed** (a unit condemned or found defective before issue). | **New gap:** the back end refuses it (`UnitStatusServiceImpl.ALLOWED_STATUS`), and so does the Master Ledger and its test. |
+| FR-3.27 | "Recorded use" = any issuance, turnover, incident, work order **or QR scan** logged for the unit. | **Partial:** issuance, turnover and incident count; reconciliation scans are not written to unit history, so a QR scan does not count. |
+| FR-4.08 | A lot-tracked item creates **one lot** with the typed quantity and no QR codes. | Part of the missing intake. |
+| FR-4.09 | Manual form also when **the monthly AI usage cap set by the Property Office** is reached. SDD: `ai_monthly_cap` in policy settings (a peso amount, "[₱ monthly AI cap]"); `503 AI_CAP_REACHED`. | **New gap:** no `ai_monthly_cap` column, policy field or settings field. |
+| SDD endpoints | New design endpoints: `POST /issuances`, `GET /units/{assetId}/qr`, `POST /qr-sheets` (label PDFs), `GET /deliveries`, `POST /intake/suggest`, `POST /intake`. | None exist. The code's other endpoint names follow `API-CONTRACT.md`, not the SDD (e.g. `/reconciliation-sessions` vs `/reconciliations`). |
+
+NFR targets are unchanged.
+
+**Code checked:** the working tree on `test/real-backend-ui`. It includes the unmerged branches `docs/gap-report`, `fix/openpdf-java17`, `fix/pr-download-test`, `fix/pr-time-zone`, `fix/slot-lab-link` and `fix/login-lab-id`. Where a fix exists only on one of those branches, the table says so.
+
+**Status values:**
+- **Done**: built in both back end and front end, as the SDD describes.
+- **Backend missing / Frontend missing / Both missing**: that side has no implementation.
+- **Partial**: some of it is built; the "What's missing" column says what isn't.
+- "Local" means a screen that saves only in browser memory, so the data is lost on reload.
+
+**Paths are shortened:**
+- `BE` = `backend/src/main/java/edu/cit/eduasset/`
+- `FE` = `frontend/src/`
+
+## Status by requirement
+
+### Module 1: Consumable demand forecasting and variance
+
+| Req ID | Requirement (short) | SDD ref | Backend status + file | Frontend status + file | What's missing | Related TC |
+|---|---|---|---|---|---|---|
+| FR-1.01 | Lab submits a supply requisition | CD 5/A2, SD 6 | Done: `BE demand/requisition/RequisitionController` (`POST /requisitions`) | Done: `FE screens/LabRequisition.tsx` | — | TC-01 |
+| FR-1.02 | Record consumption on issue: unit scan, or quantity issued from a lot (v1.0) | CD 5/A2; SDD `POST /issuances` | Partial: `BE demand/IssuanceServiceImpl` records turnover releases and re-issues (the `item_issuances` table already has `lot_id` and `quantity`) | Partial: turnover and re-issue only; lot "Issue" in `LabInventory.tsx` is local | `POST /issuances` for a lot quantity (and a unit scan) so lot items feed the burn rate | TC-03, TC-04, TC-05, TC-29 |
+| FR-1.03 | Burn rate (14-day, or 42-day for low volume; seasonal) | CD 5/A2 | Done: `BE demand/forecast/ForecastCalculator`, `ForecastService` | Done: `FE screens/ReorderAlerts.tsx` | — | TC-03, TC-04, TC-05, TC-29 |
+| FR-1.04 | Days to depletion; "no recent use" when BR = 0 | CD 5/A2 | Done: `ForecastCalculator` | Done: `ReorderAlerts.tsx` | — | TC-03, TC-04, TC-05, TC-29 |
+| FR-1.05 | Custodian configures lead time, buffer and windows | CD 5/A2; v1.0: 14–21 days is a default, not a limit | Partial: `PUT /items/{id}/forecast-settings` refuses lead times outside 14–21 (`demand/forecast/ForecastSettingsRequest` @Min(14) @Max(21)) | Partial: `ReorderAlerts.tsx` also refuses outside 14–21 (line 121) | Remove the 14–21 limit on both sides (keep 14–21 as the default); the windows are configurable | TC-03, TC-04, TC-05, TC-29 |
+| FR-1.06 | Restock alert when D ≤ L + S | CD 5/A2 | Done: `ForecastService`, `GET /reorder-alerts` | Done: `ReorderAlerts.tsx` | — | TC-03, TC-04, TC-05, TC-29 |
+| FR-1.07 | Pre-generate the PR form | CD 5/A2 | Done: `BE demand/requisition/PurchaseRequisition*`, PDF via OpenPDF. The drafted time prints in Manila time on `fix/pr-time-zone` only. | Done: `ReorderAlerts.tsx` (View / Download PR) | Merge `fix/pr-time-zone` | TC-03, TC-04, TC-05, TC-29 |
+| FR-1.08 | Reorder alerts dashboard | CD 5/A2 | Done: `GET /reorder-alerts` | Done: `ReorderAlerts.tsx` | Response time is over target (see NFR-P1) | TC-03, TC-04, TC-05, TC-29 |
+| FR-1.09 | Term baseline per lab and item | CD 5/A2 | Done: `db/migration/V2__lab_item_baselines.sql`, `RequisitionService` | Done (shown on the requisition) | — | TC-01, TC-02 |
+| FR-1.10 | Pro-rated variance V | SD 6 | Done: `BE demand/requisition/VarianceCalculator` | Done: `LabRequisition.tsx` live preview | — | TC-01, TC-02 |
+| FR-1.11 | Auto-process when V ≤ normal band | SD 6 | Done | Done | — | TC-01, TC-02 |
+| FR-1.12 | Elevated band needs a justification | SD 6 | Done | Done | — | TC-01, TC-02 |
+| FR-1.13 | Abnormal band locks, routes to Custodian, logs a flag | SD 6 | Done: VARIANCE flag via `AuditFlagService` | Done | — | TC-01, TC-02 |
+| FR-1.14 | Custodian approves or rejects (reason required) | SD 6 | Done: `POST /requisitions/{id}/approve`, `/reject` | Done: `FE screens/RequisitionReview.tsx` | — | TC-01, TC-02 |
+| FR-1.15 | No baseline → manual review | SD 6 | Done | Done | — | TC-01, TC-02 |
+| FR-1.16 | Configure variance bands; per-term report of confirmed/rejected flags | CD 5/A2 | Done: `PUT /settings/policy`, `GET /requisitions/term-report` | Partial: bands are editable in `PolicySettingsDialog.tsx` | No screen shows the term report (`term-report` is never called) | TC-01, TC-02 |
+
+### Module 2: 1-to-1 turnover
+
+| Req ID | Requirement (short) | SDD ref | Backend status + file | Frontend status + file | What's missing | Related TC |
+|---|---|---|---|---|---|---|
+| FR-2.01 | Link each issued 1-to-1 unit to a machine slot | CD 5/A3 | Done: `BE units/UnitStatusServiceImpl.transitionIntoSlot`. The unit also takes the machine's lab and location on `fix/slot-lab-link` only. | Done: `FE screens/LabInventory.tsx`. It reads `/labs/{labId}/inventory` on `fix/slot-lab-link` only. | Merge `fix/slot-lab-link` (incl. `V3` data fix) | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.02 | Custodian marks an item "Require 1-to-1 Return" | CD 5/A3 | Partial: `PATCH /units/{id}` `requireOneToOne` is set per **unit** | Partial: `MasterLedger.tsx` toggle per unit | The SRS says per **item**. There is no item-level setting or endpoint. | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.03 | On replacement, find the IN_USE unit and prompt a scan | SD 7 | Done: `BE turnover/TurnoverService` (`POST /turnovers`) | Done: `FE screens/LabTurnoverScan.tsx` | — | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.04 | Release only after RETURNED_EMPTY/PARTIAL or an approved exception | SD 7, State 4 | Done | Done | — | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.05 | Valid scan → RETURNED_EMPTY and unlock | SD 7 | Done: `POST /turnovers/{id}/scan` | Done | — | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.06 | Wrong unit keeps issuance locked and is logged | SD 7 | Done: 409 SPENT_UNIT_MISMATCH plus an audit entry | Done | — | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.07 | Custodian verifies and approves disbursement | SD 7 | Done: `PUT /turnovers/{id}/approve` | Done: `FE screens/TurnoverApproval.tsx` | — | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.08 | On approval the new unit is IN_USE in the slot | SD 7 | Done (lab and location link on `fix/slot-lab-link`) | Done | Merge `fix/slot-lab-link` | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.09 | Lab inventory shows the IN_USE unit per slot | CD 5/A3 | Done: `GET /labs/{labId}/inventory` | Done on `fix/slot-lab-link` only; on `main` the screen shows the slot as empty | Merge `fix/slot-lab-link` | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.10 | Exceptions (first install; defective on arrival → defective unit RETIRED with reason) | SD 7; v1.0 wording | Partial: `POST /turnovers/exceptions` logs, flags and releases the new unit into an empty slot | Partial: `LabTurnoverScan.tsx` / `TurnoverApproval.tsx` have no field for the defective unit | The defective unit is never named or set to RETIRED with "defective on arrival" (needs the IN_STOCK → RETIRED edge, FR-3.08) | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.11 | Partial spool returned and re-issued, never a new unit | SD 7 | Done: `POST /units/{id}/reissue` | Done: `LabInventory.tsx` | — | TC-06, TC-07, TC-08, TC-09 |
+
+### Module 3: Unit registry, maintenance, replacement and integrity
+
+| Req ID | Requirement (short) | SDD ref | Backend status + file | Frontend status + file | What's missing | Related TC |
+|---|---|---|---|---|---|---|
+| FR-3.01 | One record with a unique asset ID per durable / 1-to-1 unit | CD 5/A4 | Partial: units exist (seed) and `id_counters` exists, but no endpoint creates a unit | Partial: `FE screens/ReceiveItems.tsx` generates IDs locally | Intake save (`POST /intake`) | TC-10 |
+| FR-3.02 | Serial number optional | CD 5/A4 | Done: `PATCH /units/{id}` `serialNumber` | Done: `MasterLedger.tsx` | — | TC-10 |
+| FR-3.03 | QR encodes only the asset ID or item URL | CD 5/A4 | Done: `qrPayload = /items/{id}` | Done | — | TC-10 |
+| FR-3.04 | Printable labels, "print all" sheet, reprint | CD 5/A4; SDD `GET /units/{assetId}/qr`, `POST /qr-sheets` (PDF) | Partial: `POST /units/{id}/reprint-qr` returns label data and records the reprint; no PDF label or sheet endpoint | Partial: the single label prints from the browser; the "print all" sheet is local in `ReceiveItems.tsx` | Server label PDF (`GET /units/{id}/qr`) and sheet PDF (`POST /qr-sheets`) | TC-10 |
+| FR-3.05 | Read QR codes through the webcam | CD 5/A4 | n/a | Done: `FE components/QrScannerDialog.tsx` (uses `jsqr`; the matrix names `html5-qrcode`) | Only the library differs from the matrix | TC-10 |
+| FR-3.06 | Master ledger with status and health | CD 5/A4 | Done: `GET /units`, `GET /units/{id}` | Done: `MasterLedger.tsx` | — | TC-10 |
+| FR-3.07 | Units enter only through a delivery record | CD 5/A4 | **Missing**: no `GET /deliveries` (SDD) or `/delivery-records` (contract), no `POST /intake`; the `delivery_records` table exists | Local: `ReceiveItems.tsx` requires a DR/PO (from the seed file) | Delivery-record and intake endpoints | TC-11, TC-12 |
+| FR-3.08 | Inventory status machine incl. IN_STOCK → RETIRED (v1.0); reject invalid transitions | State 4 | Partial: rules in `BE units/UnitStatusServiceImpl` return 409, but **refuse IN_STOCK → RETIRED**, which v1.0 allows. No endpoint for a direct status change. | Local: `MasterLedger.tsx` also refuses IN_STOCK → RETIRED; the change is not saved | Add the IN_STOCK → RETIRED edge (back end, ledger, tests); a save path for a direct change | TC-11, TC-12 |
+| FR-3.09 | Health state; CONDEMNED_BER sets RETIRED | State 4 | Done in the service (`condemn()` sets both in one update) but only reachable through incidents | — | Reachable once repair/condemnation (FR-3.13–3.17, 3.29) exists | TC-11, TC-12 |
+| FR-3.10 | Lab reports a defect/jam/broken item with photo | CD 5/A4 | Done: `BE maintenance/IncidentService` (`POST /incidents`, Supabase Storage) | Done: `FE screens/LabReportIncident.tsx` | — | TC-11, TC-12 |
+| FR-3.11 | Recurring defect → NEEDS_MAINTENANCE plus a ticket | CD 5/A4 | Done | Done | — | TC-11, TC-12 |
+| FR-3.12 | Show active work orders to WIL users | CD 5/A4 | Done: `GET /work-orders` (lab-scoped) | Done: `FE screens/LabWorkOrders.tsx` | — | TC-11, TC-12 |
+| FR-3.13 | Log repair invoices / pending quotes; cumulative cost | CD 5/A4 | **Missing**: no `POST /units/{id}/repairs`; tables `repair_quotes` and `repair_invoices` exist | Local: `FE screens/RepairBer.tsx` | Repair endpoints | TC-13, TC-14, TC-29 |
+| FR-3.14 | BER ratio against a configurable threshold | CD 5/A4 | **Missing** (threshold already in `policy_settings`) | Local: calculated in `RepairBer.tsx` | BER engine on the server | TC-13, TC-14, TC-29 |
+| FR-3.15 | Repairable and below threshold → UNDER_REPAIR, later back to service | CD 5/A4 | **Missing**: no `POST /repairs/{id}/return-to-service` | Local | Repair approve and return-to-service endpoints | TC-13, TC-14, TC-29 |
+| FR-3.16 | Not repairable or ≥ threshold → recommendation only, never auto-condemn | CD 5/A4 | **Missing** | Local | Recommendation record (`condemnations` table exists) | TC-13, TC-14, TC-29 |
+| FR-3.17 | Pre-filled condemnation/disposal form | CD 5/A4 | **Missing**: no `GET /condemnations/{id}/pdf` | Partial: printed from the browser in `RepairBer.tsx` | Server-side PDF (SDD §6.3, NFR-C1) | TC-13, TC-14, TC-29 |
+| FR-3.29 | Custodian approves (CONDEMNED_BER + RETIRED) or overrides with a reason | CD 5/A4 | **Missing**: no `PUT /condemnations/{id}/decision` | Local | Decision endpoint | TC-13, TC-14, TC-29 |
+| FR-3.18 | Record each replacement (requester, reason, status, old/new, verifier, time) | SD 8 | **Missing**: tables `replacements` and `replacement_evidence` exist; no controller | Local: `FE screens/VerifiedReplacement.tsx` (request comes from the seed file) | Replacement endpoints | TC-15, TC-16, TC-23 |
+| FR-3.19 | Only IN_STOCK, never-issued candidates | SD 8 | **Missing**: no `GET /replacements/candidates` | Local filter in `VerifiedReplacement.tsx` | Candidates endpoint | TC-15, TC-16, TC-23 |
+| FR-3.20 | On completion the old unit is RETIRED or sent to repair | SD 8 | **Missing** | Local | Confirm endpoint (needs FR-3.15 for the repair branch) | TC-15, TC-16, TC-23 |
+| FR-3.21 | New unit must be IN_STOCK, never used, delivered after the request | SD 8 | **Missing** | Local | Server-side rule check (SDD: 422 on failure) | TC-15, TC-16, TC-23 |
+| FR-3.22 | Reject same ID or a used/retired unit and log it | SD 8 | **Missing** | Local (flag kept in the browser) | Reject endpoint, REJECTED_REPLACEMENT flag | TC-15, TC-16, TC-23 |
+| FR-3.23 | Photos of old and new plus second-person confirmation | SD 8 | **Missing** (photo storage and approver role exist) | Partial: the approver's password is checked by the real `/auth/login` (`lib/api.ts verifyCredentials`); everything else is local | Submit (multipart photos) and confirm endpoints | TC-15, TC-16, TC-23 |
+| FR-3.24 | Uneditable audit log of every scan and transaction | CD 5/A4 | Done for writes: `BE common/AuditLogService` plus triggers `trg_audit_log_no_update_delete` and `trg_unit_history_no_update_delete` in V1. No endpoint reads `audit_log`. | Partial: unit history shows in `MasterLedger.tsx`; the dashboard's "Recent activity" shows the **seed** audit log (`CentralDashboard.tsx`) | Audit-log read endpoint and real dashboard feed | TC-15, TC-16, TC-23 |
+| FR-3.25 | Flag duplicate replacement, retired re-scan, older "new" unit, unusual location rate | CD 5/A4 | Partial: LOCATION_RATE (nightly `BE integrity/IntegrityCheckService`) and RETIRED_RESCAN (reconciliation only) are raised. DUPLICATE_REPLACEMENT and UNIT_AGE are never raised. | Done: `AuditQueue.tsx` shows all types | Raise DUPLICATE_REPLACEMENT and UNIT_AGE (needs replacements) | TC-10, TC-17, TC-18 |
+| FR-3.26 | Scheduled reconciliation scans; flag missing/unexpected | CD 5/A4 | Done: `BE recon/ReconciliationService` (`/reconciliation-sessions`, frequency ONCE/WEEKLY/MONTHLY) | Done: `FE screens/Reconciliation.tsx` | Endpoint names differ from the SDD (`/reconciliations`) | TC-10, TC-17, TC-18 |
+| FR-3.27 | Dormant flag; "recorded use" = issuance, turnover, incident, work order or QR scan (v1.0) | CD 5/A4 | Partial: `integrity/IntegrityCheckService` counts last activity, issuances and unit history; reconciliation scans write no unit history, so a QR scan is not counted | Done: `AuditQueue.tsx` Dormant tab | Count reconciliation (QR) scans as use | TC-10, TC-17, TC-18 |
+| FR-3.28 | Low-value consumables as lots, issued by quantity | CD 5/A4; SDD `POST /issuances` | **Missing**: no lot list or issue endpoint; table `consumable_lots` exists | Local: lots from the seed file in `LabInventory.tsx`; lot creation local in `ReceiveItems.tsx` | Lot list, `POST /issuances` and the lot branch of intake | TC-10, TC-17, TC-18 |
+
+### Module 4: AI-assisted intake
+
+| Req ID | Requirement (short) | SDD ref | Backend status + file | Frontend status + file | What's missing | Related TC |
+|---|---|---|---|---|---|---|
+| FR-4.01 | Receive form requires a DR or PO | CD 5/A5 | **Missing**: no `GET /deliveries` | Local: `ReceiveItems.tsx` (DR/PO list from the seed file) | Deliveries endpoint | TC-19, TC-20, TC-21 |
+| FR-4.02 | One item type per photo | SD 9 | **Missing**: no `POST /intake/suggest` | Local: "Use sample photo" | Suggest endpoint | TC-19, TC-20, TC-21 |
+| FR-4.03 | Photo sent from the back end; key never reaches the client | SD 9 | **Missing**: no `intake/` package or `VisionAiClient`. The key exists in `backend/.env` (`VISION_AI_API_KEY`) and works. | Simulated (hard-coded suggestion) | AI gateway | TC-19, TC-20, TC-21 |
+| FR-4.04 | AI returns only name plus category from a fixed list (JSON) | SD 9 | **Missing** | Simulated | Category whitelist mapping | TC-19, TC-20, TC-21 |
+| FR-4.05 | Pre-fill the form; staff can edit | SD 9 | **Missing** | Local, works | Wire to the suggest endpoint | TC-19, TC-20, TC-21 |
+| FR-4.06 | Staff type the quantity; never AI-derived | SD 9 | **Missing** | Local, works | Server-side validation in `POST /intake` | TC-19, TC-20, TC-21 |
+| FR-4.07 | Explicit confirmation before saving | SD 9 | **Missing** | Local, works | — | TC-19, TC-20, TC-21 |
+| FR-4.08 | Save: one IN_STOCK record per unit with QR sheet, or one lot for a lot-tracked item (v1.0) | SD 9 | **Missing**: no `POST /intake` | Local | `POST /intake` with both branches | TC-19, TC-20, TC-21 |
+| FR-4.09 | Manual form when the AI fails, is wrong, offline, or the monthly AI cap is reached (v1.0) | SD 9; SDD `ai_monthly_cap` policy, `503 AI_CAP_REACHED` | **Missing**: no AI_UNAVAILABLE / AI_CAP_REACHED path; no `ai_monthly_cap` in `policy_settings` | Partial: the manual form works but saves locally; no cap setting in `PolicySettingsDialog.tsx` | `ai_monthly_cap` (migration + policy + settings screen), spend tracking, 503 paths, manual save through `POST /intake` | TC-19, TC-20, TC-21 |
+| FR-4.10 | AI never counts units, reads serials or judges newness | CD 5/A5 | **Missing** (enforce by prompt and by ignoring extra fields) | Simulated | Part of the AI gateway | TC-19, TC-20, TC-21 |
+
+### Non-functional requirements
+
+| Req ID | Requirement (short) | SDD ref | Backend status + file | Frontend status + file | What's missing | Related TC |
+|---|---|---|---|---|---|---|
+| NFR-U1 | SUS ≥ 75 | §3.5 | n/a | UI kit in place | Survey with real users (not code) | TC-22, TC-26, TC-27, TC-28 |
+| NFR-U2 | AI intake faster than manual | SD 9 | Missing (needs FR-4.x) | Simulated | Timed test after the AI is built | TC-22, TC-26, TC-27, TC-28 |
+| NFR-U3 | Two role-based portals | §3.5, §6.4 | Done: `@PreAuthorize` and the portal check at login | Done: `FE App.tsx RequireRole`, `components/layout/nav.ts` | — | TC-22, TC-26, TC-27, TC-28 |
+| NFR-U4 | AI top-1 accuracy on a labelled WIL photo set | A5, §8 | Missing (needs the AI gateway) | — | Accuracy test harness and photo set | TC-22, TC-26, TC-27, TC-28 |
+| NFR-P1 | ≤ 2 s for 95% of requests | §4.4, §7.3 | Partial: `ForecastService.recomputeAll` recomputes and saves every item on each read (QA: about 3 s). Default page size is 20 and the cap is 100; the SDD says 50 rows. | — | Serve stored forecasts on read; page size per SDD | TC-24, TC-20 |
+| NFR-P2 | ≥ 30 concurrent users | §4.4, §7.3 | Not measured | — | Load test | TC-24, TC-20 |
+| NFR-P3 | AI within 10 s, then fallback | SD 9, §5.4 | Missing | Simulated (fixed 1.2 s) | 10 s timeout in the AI client | TC-24, TC-20 |
+| NFR-S1 | Role-based access; lab users cannot approve | §7.1 | Done: Spring Security plus `@PreAuthorize` on each controller | Done: routes and menus by role | — | TC-21, TC-22, TC-23 |
+| NFR-S2 | Every entry has a user ID and timestamp | §7.2 | Done: `AuditLogService.record(actor, …)` | — | — | TC-21, TC-22, TC-23 |
+| NFR-S3 | Audit log uneditable | §4.4 | Partial: triggers in V1 block UPDATE/DELETE/TRUNCATE | — | The SDD's INSERT/SELECT-only grant for the `eduasset_app` role is absent (no GRANT in migrations) | TC-21, TC-22, TC-23 |
+| NFR-S4 | AI key on the back end only | §6.3, §7.3 | Key stored in `backend/.env` (git-ignored, never committed); no client yet | No key in `frontend/` (checked) | AI gateway reading it from the environment | TC-21, TC-22, TC-23 |
+| NFR-S5 | HTTPS; salted password hashes | §7.1, §7.3 | Partial: BCrypt via `PasswordEncoder` (`BE auth/AuthService`) | — | HTTPS (hosting; runs locally on http) | TC-21, TC-22, TC-23 |
+| NFR-R1 | Manual intake always available | SD 9, §5.4 | Missing | Local manual form | Manual path of `POST /intake` | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+| NFR-R2 | Record-to-physical match rate; every status change audited | §5.3, §7.2 | Done: reconciliation and audited status changes | Done: match-rate table in `Reconciliation.tsx` | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+| NFR-R3 | Status rules enforced on the server (409) | State 4, §4.3 | Done: `UnitStatusServiceImpl` | — | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+| NFR-R4 | Nightly pg_dump, 30-day retention, monthly restore test | §7.3 | **Missing**: no backup job or script | — | Scheduled `pg_dump` job plus restore procedure | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+| NFR-R5 | No database pausing during the pilot | §9 | Hosting decision (Supabase plan) | — | Not code | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+| NFR-C1 | Forms carry the Property Office fields | §3.2, §8 | Partial: PR PDF done; condemnation PDF missing | Browser-printed condemnation form | `GET /condemnations/{id}/pdf` | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+| NFR-C2 | RA 10173: minimal data, role access, only item photos to the AI | §4.4 | Partial: minimal account data, role access | — | Row Level Security (no RLS in the migrations); AI gateway must send the photo only | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+| NFR-H1 | Ordinary browser, printer and webcam | §6.3 | PR PDF on the server | Webcam scanning via `jsqr`; labels printed from the browser | Server-side label and condemnation PDFs (SDD) | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
+
+## Summary
+
+86 requirements in total (66 FR, 20 NFR).
+
+| Status | Count | Requirements |
+|---|---|---|
+| Done | 32 | FR-1.01, 1.03, 1.04, 1.06, 1.07, 1.09–1.15; FR-2.01, 2.03–2.09, 2.11 (2.01, 2.08, 2.09 need `fix/slot-lab-link` merged); FR-3.02, 3.03, 3.06, 3.10–3.12; NFR-U3, S1, S2, R2, R3 |
+| Partial | 22 | FR-1.02, **1.05**, 1.08, 1.16, 2.02, **2.10**; FR-3.01, 3.04, 3.05, **3.08**, 3.09, 3.24, 3.25, 3.26, **3.27**; NFR-P1, S3, S4, S5, C1, C2, H1 |
+| Back end missing (screen is local or simulated) | 27 | FR-3.07, 3.13–3.23, 3.28, 3.29; FR-4.01–4.10; NFR-P3, R1, R4 |
+| Not code (studies, load test or hosting) | 5 | NFR-U1, U2, U4, P2, R5 |
+
+In **bold**: requirements that were Done but became Partial because of the v1.0 wording (FR-1.05 lead-time limit, FR-2.10 defective unit retired, FR-3.08 IN_STOCK → RETIRED, FR-3.27 QR scans count as use).
+
+## Points to decide before building
+
+1. **Monthly AI cap (FR-4.09): settled by v1.0, except the amount.** It is a Property Office policy value, `ai_monthly_cap`, in **pesos** of AI spend (`aiSpendThisMonth() >= aiMonthlyCap` → `503 AI_CAP_REACHED`). The SDD leaves the default blank ("[₱ monthly AI cap]"). Needed: a default amount, and a cost per request to count spend with. The Gemini free tier costs ₱0, so a request count may be the practical measure.
+2. **Endpoint names.** v1.0's SDD still uses names that differ from the code and `API-CONTRACT.md` (`/flags`, `/reconciliations`, `/forecast`, `/purchase-requisitions/{id}/pdf` …). Proposal: new endpoints use the SDD names (`GET /deliveries`, `POST /intake/suggest`, `POST /intake`, `POST /issuances`, `GET /units/{assetId}/qr`, `POST /qr-sheets`, repairs, condemnations, replacements); existing endpoints keep their names; both are recorded in `API-CONTRACT.md`.
+3. **Another lab's unit: 403 or 404?** The request says 403. The code returns 404 on purpose (`UnitLedgerService.detail`: lab users cannot probe which asset IDs exist). The SDD's error table lists 403 only for "role not allowed".
+4. **Replacement rule failures: 422 or 409?** The SDD says 422; the contract uses 409. Proposal: 422 per the SDD.
+5. **FR-2.02 per item or per unit.** The SRS says per item; the code stores it per unit.
+6. **The real-backend UI test rewrite** (branch `test/real-backend-ui`, not committed) still needs a run against the backend before `feat/missing-requirements` starts.
+
+## Build plan (dependencies first)
+
+**Database.** The main tables already exist in `V1__init.sql`, including `item_issuances.lot_id` / `quantity` for lot issuance. New migrations:
+- `policy_settings.ai_monthly_cap` (FR-4.09), plus a way to count AI spend or requests;
+- an item-level `require_one_to_one` (FR-2.02), if decided;
+- the `eduasset_app` grants and RLS policies (NFR-S3, NFR-C2).
+
+| # | Group | Requirements | Depends on | Back end | Front end |
+|---|---|---|---|---|---|
+| 1 | Merge the open fix branches | FR-1.07, 2.01, 2.08, 2.09 | — | `fix/*` branches (build pin, time zone, slot lab link, login lab ID) | Lab Inventory data source |
+| 2 | v1.0 rule changes | FR-1.05, 3.08, 2.10, 3.27 | 1 | Lead time: drop the 14–21 limit (keep it as the default). Status machine: add IN_STOCK → RETIRED. Turnover exception: name the defective unit and retire it with "defective on arrival". Dormancy: count reconciliation scans as use. | Reorder Alerts settings dialog; Master Ledger rules and tests; turnover exception form |
+| 3 | Unit status endpoint | FR-3.08, 3.09, NFR-R3 | 2 | `PUT /units/{id}/status` over `UnitStatusService` | Master Ledger saves through it |
+| 4 | Delivery records, manual intake and QR sheets | FR-3.07, 3.01, 3.04, 4.01, 4.05–4.08, NFR-R1 | 3 | `GET /deliveries`, `POST /intake` (units branch), `GET /units/{assetId}/qr`, `POST /qr-sheets` (PDF) | Receive Items calls the server; manual path saves; label sheet from the server |
+| 5 | Lots and issuance | FR-3.28, 1.02, 4.08 (lot branch) | 4 | Lot branch of `POST /intake`, lot list, `POST /issuances` | Lab Inventory lots tab; lot intake |
+| 6 | AI gateway (Gemini) and monthly cap | FR-4.02–4.04, 4.09, 4.10, NFR-P3, S4, C2 (photo only), R1 | 4 | Migration for `ai_monthly_cap`; `VisionAiClient` plus `GeminiVisionAiClient` (RestClient, 10 s timeout, JPEG/PNG ≤ 5 MB, category whitelist); `POST /intake/suggest` with `503 AI_UNAVAILABLE` (timeout, 429, error) and `503 AI_CAP_REACHED`; tests with a mocked reply and the 429/timeout fallback | Receive Items uses the real suggestion and falls back to manual; cap field in Policy Settings |
+| 7 | Repair, BER and condemnation | FR-3.13–3.17, 3.29, 3.09, NFR-C1 | 3 | `POST /units/{id}/repairs`, return to service, `PUT /condemnations/{id}/decision`, `GET /condemnations/{id}/pdf` | Repair & BER calls the server; dashboard card from real data |
+| 8 | Verified replacement and integrity flags | FR-3.18–3.23, 3.25 | 3, 4, 7 | `GET /replacements/candidates`, `POST /replacements/{id}/validate`, `/submit`, `/confirm`, reject; DUPLICATE_REPLACEMENT, UNIT_AGE and REJECTED_REPLACEMENT flags | Verified Replacement calls the server; second approvers from the server |
+| 9 | Audit-log feed and term report | FR-3.24, 1.16 | 7, 8 | Read-only audit-log endpoint (custodian) | Dashboard "Recent activity"; term-report view |
+| 10 | 1-to-1 per item | FR-2.02 | 3 | Item-level flag (migration plus endpoint) | Setting on the item |
+| 11 | Performance | NFR-P1 (then P2) | 5 | Stored forecasts on read; 50-row pages | — |
+| 12 | Security hardening | NFR-S3, C2 | — | Migration: `eduasset_app` INSERT/SELECT-only on `audit_log`; RLS policies | — |
+| 13 | Backups | NFR-R4 | — | Scheduled `pg_dump` with 30-day retention; restore checklist | — |
+
+Not code: NFR-U1, U2, U4 (studies after group 6), P2 (load test after group 11), R5 and HTTPS (hosting).
