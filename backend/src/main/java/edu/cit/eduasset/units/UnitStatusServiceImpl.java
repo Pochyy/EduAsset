@@ -139,17 +139,24 @@ class UnitStatusServiceImpl implements UnitStatusService {
                     "Slot " + slotId + " is already occupied by " + occupant.get(0) + ".");
         }
 
+        // The unit moves to the slot's machine, so it takes that machine's lab and location: lab
+        // users can then see it (GET /units is lab-scoped) and it leaves "Property storeroom".
         jdbc.update("""
-                UPDATE units
+                UPDATE units u
                    SET inventory_status = 'IN_USE',
                        slot_id = ?,
+                       lab_id = m.lab_id,
+                       location = m.location,
                        issued_ever = true,
                        pending_disbursement = false,
                        last_activity_at = ?,
                        updated_at = ?,
-                       version = version + 1
-                 WHERE asset_id = ?
-                """, slotId, clock.now(), clock.now(), assetId);
+                       version = u.version + 1
+                  FROM machine_slots s
+                  JOIN units m ON m.asset_id = s.machine_id
+                 WHERE s.slot_id = ?
+                   AND u.asset_id = ?
+                """, slotId, clock.now(), clock.now(), slotId, assetId);
 
         String message = unit.inventoryStatus() + " -> IN_USE in slot " + slotId;
         writeHistory(assetId, "ISSUED_TO_SLOT", actor, message, detail);

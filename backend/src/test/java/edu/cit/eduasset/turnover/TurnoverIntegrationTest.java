@@ -334,6 +334,46 @@ class TurnoverIntegrationTest {
             assertThat(turnoverStatus(READY)).isEqualTo("RELEASED");
         }
 
+        /** QA 1, TC-06: the released toner kept lab_id null and "Property storeroom". */
+        @Test
+        @DisplayName("the released unit takes the machine's lab and location")
+        void releasedUnitJoinsTheMachinesLab() throws Exception {
+            approve(custodianToken, READY).andExpect(status().isOk());
+            flush();
+
+            String machineLocation = jdbc.queryForObject(
+                    "SELECT location FROM units WHERE asset_id = 'WIL-PRN-01'", String.class);
+            assertThat(jdbc.queryForObject("SELECT lab_id FROM units WHERE asset_id = ?",
+                    String.class, NEW_TONER)).isEqualTo(ASSISTANT_LAB);
+            assertThat(jdbc.queryForObject("SELECT location FROM units WHERE asset_id = ?",
+                    String.class, NEW_TONER)).isEqualTo(machineLocation);
+        }
+
+        /** QA 1, TC-09: GET /units/{id} returned 404 to the lab that now holds the unit. */
+        @Test
+        @DisplayName("the lab that received the unit can open it")
+        void labCanOpenTheReleasedUnit() throws Exception {
+            approve(custodianToken, READY).andExpect(status().isOk());
+            flush();
+
+            mvc.perform(get("/units/" + NEW_TONER).header("Authorization", "Bearer " + assistantToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.assetId").value(NEW_TONER))
+                    .andExpect(jsonPath("$.labId").value(ASSISTANT_LAB));
+        }
+
+        @Test
+        @DisplayName("the spare spool released into Lab 1 is visible to the Lab 1 manager")
+        void spareSpoolVisibleToItsLab() throws Exception {
+            scan(managerToken, AWAITING, SPOOL_IN_USE, "PARTIAL").andExpect(status().isOk());
+            approve(custodianToken, AWAITING).andExpect(status().isOk());
+            flush();
+
+            mvc.perform(get("/units/" + SPARE_SPOOL).header("Authorization", "Bearer " + managerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.labId").value(MANAGER_LAB));
+        }
+
         @Test
         @DisplayName("the release records an issuance so the forecast counts it")
         void recordsIssuance() throws Exception {

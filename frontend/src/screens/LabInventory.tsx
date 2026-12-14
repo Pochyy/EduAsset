@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Boxes, Search } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
@@ -17,7 +17,7 @@ import {
   slotsForMachine,
 } from '../lib/lab'
 import { usePageTitle } from '../lib/usePageTitle'
-import { errorMessage, post } from '../lib/api'
+import { errorMessage, get, post } from '../lib/api'
 import type { SeedUnit } from '../types'
 import type { BadgeTone } from '../components/ui/Badge'
 import { Badge } from '../components/ui/Badge'
@@ -52,11 +52,48 @@ const columnFourLabel: Record<InventoryTab, string> = {
   lots: 'On hand',
 }
 
+/** One row of GET /labs/{labId}/inventory (API-CONTRACT §6): a slot and its IN_USE unit, if any. */
+interface LabInventoryRow {
+  machineId: string | null
+  slotId: string | null
+  unitId: string | null
+}
+
 export function LabInventory() {
   usePageTitle('Lab · Inventory')
   const { data, dispatch, reload } = useAppData()
   const { user } = useAuth()
   const { showToast } = useToast()
+  // Which unit occupies each slot, as the server's lab-inventory endpoint reports it. The lab-scoped
+  // /units list can miss a unit that was released into one of this lab's machines, so the slots are
+  // read from here; until it loads (or if it fails) they fall back to the /units list.
+  const [slotOccupants, setSlotOccupants] = useState<Map<string, string | null> | null>(null)
+  const labId = user?.labId ?? null
+
+  const loadSlotOccupants = useCallback(async () => {
+    if (!labId) return
+    try {
+      const rows = await get<LabInventoryRow[]>(`/labs/${encodeURIComponent(labId)}/inventory`)
+      setSlotOccupants(
+        new Map(
+          rows
+            .filter((row) => row.slotId)
+            .map((row) => [row.slotId as string, row.unitId] as [string, string | null]),
+        ),
+      )
+    } catch {
+      setSlotOccupants(null)
+    }
+  }, [labId])
+
+  useEffect(() => {
+    void loadSlotOccupants()
+  }, [loadSlotOccupants])
+
+  const occupantOf = (slotId: string): string | null =>
+    slotOccupants?.has(slotId)
+      ? (slotOccupants.get(slotId) ?? null)
+      : (activeUnitForSlot(slotId, data.units)?.assetId ?? null)
   const [tab, setTab] = useState<InventoryTab>('machines')
   const [query, setQuery] = useState('')
   const [issuingLotId, setIssuingLotId] = useState<string | null>(null)
@@ -67,8 +104,7 @@ export function LabInventory() {
       const status = healthStatus(unit.healthState)
       const slots = slotsForMachine(unit.assetId, data.machineSlots)
       const extraLines = slots.map((slot) => {
-        const active = activeUnitForSlot(slot.id, data.units)
-        return `${slot.slotName}: ${active?.assetId ?? 'empty'}`
+        return `${slot.slotName}: ${occupantOf(slot.id) ?? 'empty'}`
       })
       return {
         id: unit.assetId,
@@ -203,7 +239,7 @@ export function LabInventory() {
       return
     }
     const emptySlot = slotsForMachine(unit.linkedMachineId, data.machineSlots).find(
-      (slot) => !activeUnitForSlot(slot.id, data.units),
+      (slot) => !occupantOf(slot.id),
     )
     if (!emptySlot) {
       showToast(
@@ -219,7 +255,7 @@ export function LabInventory() {
       showToast('error', 'Re-issue failed', errorMessage(error))
       return
     }
-    await reload()
+    await Promise.all([reload(), loadSlotOccupants()])
     showToast(
       'success',
       `${unit.assetId} re-issued`,
