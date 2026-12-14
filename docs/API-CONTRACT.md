@@ -368,6 +368,9 @@ If `recurring = true`: set `NEEDS_MAINTENANCE` and create a work order (`TICKET_
 > `repairable`; a consumable or a retired unit is `409`; a unit with an open recommendation is `409`.
 > Also: `GET /units/{assetId}/repairs` (ledger and condemnations), `GET /condemnations?status=`,
 > `GET /condemnations/{id}`. Repair IDs are `RP-0001`…, quotes `QT-0001`…, condemnations `CD-<year>-<nnnn>`.
+> `GET /repairs` lists every unit's ledger lines `{ repairId, assetId, whenLabel, description, cost, decision,
+> createdAt }` in one call (the Repair & BER asset list), and each `GET /units` row carries `replacementValue`
+> (the item's replacement value, else its unit cost) beside `cumulativeRepairCost`.
 
 ### `POST /units/{assetId}/repairs`
 Body: `{ "quoteAmount": 5000, "repairable": true }`. Stores the pending quote and computes
@@ -426,7 +429,9 @@ row and audit entry; never creates a per-unit QR code. Forecast stock for a lot 
 > `confirm` only by that approver (`403` otherwise); `reject` `{ reason }` (custodian or approver). Confirm
 > retires the old unit (or leaves it `UNDER_REPAIR`) and puts the new one `IN_USE` at the old unit's location.
 > Flags: `DUPLICATE_REPLACEMENT` and `UNIT_AGE` at verify-new, `RETIRED_RESCAN` on a retired unit's scan,
-> `REJECTED_REPLACEMENT` on rejection.
+> `REJECTED_REPLACEMENT` on every refused verify-new (the request stays open for another unit) and on rejection.
+> The second approver confirms with their own session: at the custodian's screen they sign in with their
+> password and `confirm` is sent with that token.
 
 ### `GET /replacements/candidates?requestId=`
 Only `IN_STOCK` units with no issue/usage history and a delivery record dated after the request.
