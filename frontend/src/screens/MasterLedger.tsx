@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { formatShortDate, healthStatus, inventoryStatus, itemNameOf, slotNameFor } from '../lib/lab'
 import { qrPayload } from '../lib/qr'
-import { errorMessage, get, patch, post } from '../lib/api'
+import { errorMessage, get, patch, post, put } from '../lib/api'
 import { usePageTitle } from '../lib/usePageTitle'
 import { cn } from '../lib/utils'
 import type { SeedUnit } from '../types'
@@ -136,6 +136,8 @@ export function MasterLedger() {
   const [serverHistory, setServerHistory] = useState<Record<string, HistoryEntry[]>>({})
   const [statusDraft, setStatusDraft] = useState<InventoryStatus | ''>('')
   const [statusError, setStatusError] = useState('')
+  const [statusReason, setStatusReason] = useState('')
+  const [statusSaving, setStatusSaving] = useState(false)
   const [statusLogs, setStatusLogs] = useState<Record<string, HistoryEntry[]>>({})
 
   async function loadHistory(assetId: string) {
@@ -202,47 +204,57 @@ export function MasterLedger() {
     setSerialDraft(unit.serialNumber ?? '')
     setStatusDraft('')
     setStatusError('')
+    setStatusReason('')
   }
 
-  function changeStatus() {
+  /** Saves the change through PUT /units/{assetId}/status (FR-3.08); the server enforces the rules. */
+  async function changeStatus() {
     if (!openUnit) return
     if (!statusDraft) {
       setStatusError('Choose the new status first.')
       return
     }
+    // Same rules as the server, checked first so an obvious refusal costs no round trip.
     const refused = statusChangeError(openUnit, statusDraft)
     if (refused) {
       setStatusError(refused)
       showToast('error', 'Status change refused', refused)
       return
     }
+    if (statusReason.trim().length < 10) {
+      setStatusError('Give a reason of at least 10 characters. It is kept in the unit history.')
+      return
+    }
+    const assetId = openUnit.assetId
     const from = openUnit.inventoryStatus
-    const actor = user?.name ?? 'Property Custodian'
-    dispatch({ type: 'unit/patch', id: openUnit.assetId, patch: { inventoryStatus: statusDraft } })
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor,
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: 'STATUS_CHANGED',
-        entityType: 'UNIT',
-        entityId: openUnit.assetId,
-        detail: `${from} → ${statusDraft}`,
-      },
-    })
+    const to = statusDraft
+    setStatusSaving(true)
+    try {
+      await put(`/units/${encodeURIComponent(assetId)}/status`, {
+        inventoryStatus: to,
+        reason: statusReason.trim(),
+      })
+    } catch (error) {
+      const message = errorMessage(error)
+      setStatusError(message)
+      showToast('error', 'Status change refused', message)
+      return
+    } finally {
+      setStatusSaving(false)
+    }
     setStatusLogs((current) => ({
       ...current,
-      [openUnit.assetId]: [
-        ...(current[openUnit.assetId] ?? []),
-        { event: `Status changed ${from} → ${statusDraft}`, meta: `Just now · ${actor}` },
+      [assetId]: [
+        ...(current[assetId] ?? []),
+        { event: `Status changed ${from} → ${to}`, meta: `Just now · ${user?.name ?? 'Property Custodian'}` },
       ],
     }))
     setStatusError('')
     setStatusDraft('')
-    showToast('success', 'Status changed', `${openUnit.assetId} is now ${statusDraft}.`)
+    setStatusReason('')
+    await reload()
+    void loadHistory(assetId)
+    showToast('success', 'Status changed', `${assetId} is now ${to}. Saved with your reason.`)
   }
 
   async function reprintLabel() {
@@ -686,8 +698,22 @@ export function MasterLedger() {
                     ),
                   )}
                 </Select>
-                <Button onClick={changeStatus}>Change status</Button>
+                <Button onClick={() => void changeStatus()} disabled={statusSaving}>
+                  {statusSaving ? 'Saving…' : 'Change status'}
+                </Button>
               </div>
+              <label htmlFor="unit-status-reason" className="text-xs font-medium text-muted">
+                Reason for the change (required, kept in the unit history)
+              </label>
+              <Input
+                id="unit-status-reason"
+                value={statusReason}
+                onChange={(event) => {
+                  setStatusReason(event.target.value)
+                  setStatusError('')
+                }}
+                placeholder="e.g. Found cracked on delivery; returning to the supplier."
+              />
               {statusError ? (
                 <span role="alert" className="text-xs font-medium text-danger">
                   {statusError}
@@ -697,8 +723,8 @@ export function MasterLedger() {
                 {nextStatuses.length
                   ? `Allowed from ${openUnit.inventoryStatus}: ${nextStatuses.join(', ')}.`
                   : `${openUnit.inventoryStatus} is final; no further status changes are allowed.`}{' '}
-                The server has no status endpoint yet, so this change stays in this browser until
-                the data is reloaded.
+                A 1-to-1 consumable goes into use through a turnover, and condemnation through
+                Repair &amp; BER.
               </span>
             </div>
 

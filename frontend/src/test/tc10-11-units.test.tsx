@@ -2,7 +2,7 @@
 // TC-11 · Status state machine and delivery-linked entry (FR-3.07–3.09)
 // Against the real backend. Receive Items, lots and the status control still save in the browser
 // only (no server endpoint yet, GAP-REPORT G1–G3); the units they work on come from the server.
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { renderApp } from './renderApp'
@@ -129,18 +129,26 @@ describe('TC-10 unit identity, QR labels and lot records', () => {
 })
 
 describe('TC-11 status state machine and delivery-linked entry', () => {
-  async function tryStatus(user: UserEvent, assetId: string, next: string) {
+  // An allowed change is saved for good in the real database (RETIRED is final, and an IN_STOCK unit
+  // put into use stops being a replacement candidate). Those two tests run only when asked:
+  // E2E_DESTRUCTIVE=1 npm test.
+  const destructive = Boolean(import.meta.env.E2E_DESTRUCTIVE)
+  const REASON = 'Checked on site by the Property Office during the UI test.'
+
+  async function tryStatus(user: UserEvent, assetId: string, next: string, reason = REASON) {
     const panel = await openUnit(user, assetId)
     await user.selectOptions(within(panel).getByLabelText(/change inventory status/i), next)
+    if (reason) await user.type(within(panel).getByLabelText(/reason for the change/i), reason)
     await user.click(within(panel).getByRole('button', { name: /change status/i }))
     return panel
   }
 
-  it('RETURNED_EMPTY → IN_USE is refused', async () => {
+  it('RETURNED_EMPTY → IN_USE is refused and nothing is sent', async () => {
     const unit = await unitIn('RETURNED_EMPTY')
-    const { user } = await renderApp('/central/ledger')
+    const { user, backend } = await renderApp('/central/ledger')
     const panel = await tryStatus(user, unit.assetId, 'IN_USE')
     expect(within(panel).getByRole('alert')).toHaveTextContent('cannot go from RETURNED_EMPTY to IN_USE')
+    expect(backend.callsTo('PUT', /\/units\/.+\/status/)).toHaveLength(0)
   })
 
   it('RETIRED → IN_USE is refused', async () => {
@@ -153,14 +161,6 @@ describe('TC-11 status state machine and delivery-linked entry', () => {
     expect(within(panel).getByRole('alert')).toHaveTextContent(/condemned|retired/i)
   })
 
-  it('IN_STOCK → RETIRED is allowed (SRS v1.0 FR-3.08: condemned or defective before issue)', async () => {
-    const unit = await unitIn('IN_STOCK')
-    const { user } = await renderApp('/central/ledger')
-    const panel = await tryStatus(user, unit.assetId, 'RETIRED')
-    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
-    expect(within(panel).getByText('Status changed IN_STOCK → RETIRED')).toBeInTheDocument()
-  })
-
   it('IN_STOCK → RETURNED_EMPTY is refused (a unit must be issued first)', async () => {
     const unit = await unitIn('IN_STOCK')
     const { user } = await renderApp('/central/ledger')
@@ -168,14 +168,32 @@ describe('TC-11 status state machine and delivery-linked entry', () => {
     expect(within(panel).getByRole('alert')).toHaveTextContent('cannot go from IN_STOCK to RETURNED_EMPTY')
   })
 
-  it('an allowed change (IN_STOCK → IN_USE) is accepted and written to the history', async () => {
-    // Durable units only: a consumable needs a machine slot to be put in use.
+  it('a change without a reason is refused and nothing is sent', async () => {
     const unit = await unitIn('IN_STOCK', (entry) => entry.healthState === 'OPERATIONAL')
-    const { user } = await renderApp('/central/ledger')
+    const { user, backend } = await renderApp('/central/ledger')
+    const panel = await tryStatus(user, unit.assetId, 'IN_USE', '')
+    expect(within(panel).getByRole('alert')).toHaveTextContent(/reason of at least 10 characters/i)
+    expect(backend.callsTo('PUT', /\/units\/.+\/status/)).toHaveLength(0)
+  })
+
+  it.skipIf(!destructive)('IN_STOCK → RETIRED is saved by the server (SRS v1.0 FR-3.08)', async () => {
+    const unit = await unitIn('IN_STOCK')
+    const { user, backend } = await renderApp('/central/ledger')
+    const panel = await tryStatus(user, unit.assetId, 'RETIRED')
+    await waitFor(() => expect(backend.callsTo('PUT', `/units/${unit.assetId}/status`)[0]?.status).toBe(200))
+    expect(backend.callsTo('PUT', `/units/${unit.assetId}/status`)[0].body).toEqual({ inventoryStatus: 'RETIRED', reason: REASON })
+    expect(within(panel).getByText('Status changed IN_STOCK → RETIRED')).toBeInTheDocument()
+    const saved = (await readAll<UnitRow>('custodian', '/units')).find((entry) => entry.assetId === unit.assetId)!
+    expect(saved.inventoryStatus).toBe('RETIRED')
+  })
+
+  it.skipIf(!destructive)('IN_STOCK → IN_USE on a durable unit is saved by the server and shown', async () => {
+    const unit = await unitIn('IN_STOCK', (entry) => entry.healthState === 'OPERATIONAL')
+    const { user, backend } = await renderApp('/central/ledger')
     const panel = await tryStatus(user, unit.assetId, 'IN_USE')
-    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
+    await waitFor(() => expect(backend.callsTo('PUT', `/units/${unit.assetId}/status`)[0]?.status).toBe(200))
     expect(within(panel).getByText('Status changed IN_STOCK → IN_USE')).toBeInTheDocument()
-    expect(within(panel).getByText(/^in[ _]use$/i, { selector: 'dd' })).toBeInTheDocument()
+    expect(await within(panel).findByText(/^in[ _]use$/i, { selector: 'dd' })).toBeInTheDocument()
   })
 
   it('every unit shows the delivery record the server holds for it', async () => {

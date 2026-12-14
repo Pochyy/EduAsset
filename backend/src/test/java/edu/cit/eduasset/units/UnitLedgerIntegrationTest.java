@@ -10,6 +10,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -371,6 +372,99 @@ class UnitLedgerIntegrationTest {
             mvc.perform(post("/units/KB-9999/reprint-qr").header("Authorization", "Bearer " + custodian))
                     .andExpect(status().isNotFound());
             mvc.perform(post("/units/WIL-PRN-01/reprint-qr").header("Authorization", "Bearer " + assistant))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // PUT /units/{assetId}/status (FR-3.08, FR-3.09)
+    // -------------------------------------------------------------------------
+
+    @Nested
+    @DisplayName("PUT /units/{assetId}/status saves a ledger status or health change through the rules")
+    class StatusChange {
+
+        private static final String REASON = "Checked on site by the Property Office.";
+
+        private ResultActions change(String token, String assetId, String json) throws Exception {
+            return mvc.perform(put("/units/" + assetId + "/status")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json));
+        }
+
+        @Test
+        @DisplayName("IN_STOCK -> IN_USE is saved, with the reason in the history and an audit entry")
+        void allowedChangeIsSaved() throws Exception {
+            change(custodian, "KB-0150", "{\"inventoryStatus\":\"IN_USE\",\"reason\":\"%s\"}".formatted(REASON))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.assetId").value("KB-0150"))
+                    .andExpect(jsonPath("$.inventoryStatus").value("IN_USE"));
+            assertThat(count("unit_history WHERE asset_id = 'KB-0150' AND detail LIKE ?", "%" + REASON + "%")).isEqualTo(1);
+            assertThat(count("audit_log WHERE entity_id = 'KB-0150' AND action = 'UNIT_STATUS_CHANGED'")).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("IN_STOCK -> RETIRED is saved (SRS v1.0 FR-3.08)")
+        void inStockToRetired() throws Exception {
+            change(custodian, "KB-0151", "{\"inventoryStatus\":\"RETIRED\",\"reason\":\"%s\"}".formatted(REASON))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.inventoryStatus").value("RETIRED"));
+        }
+
+        @Test
+        @DisplayName("an invalid transition is 409 and changes nothing")
+        void invalidTransitionRefused() throws Exception {
+            change(custodian, "TNR-WIL-2026-001", "{\"inventoryStatus\":\"IN_USE\",\"reason\":\"%s\"}".formatted(REASON))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
+            assertThat(count("units WHERE asset_id = 'TNR-WIL-2026-001' AND inventory_status = 'RETURNED_EMPTY'")).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("a 1-to-1 consumable cannot be put into use here; that is a turnover (FR-2.04)")
+        void oneToOneNeedsTurnover() throws Exception {
+            change(custodian, "TNR-WIL-2026-003", "{\"inventoryStatus\":\"IN_USE\",\"reason\":\"%s\"}".formatted(REASON))
+                    .andExpect(status().isConflict());
+            assertThat(count("units WHERE asset_id = 'TNR-WIL-2026-003' AND inventory_status = 'IN_STOCK'")).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("a unit in a machine slot that is returned leaves the slot in the same change")
+        void slotIsCleared() throws Exception {
+            change(custodian, "DRM-WIL-2026-004", "{\"inventoryStatus\":\"RETURNED_EMPTY\",\"reason\":\"%s\"}".formatted(REASON))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.inventoryStatus").value("RETURNED_EMPTY"))
+                    .andExpect(jsonPath("$.slotId").value(nullValue()));
+        }
+
+        @Test
+        @DisplayName("a health change is saved; CONDEMNED_BER is left to the condemnation decision")
+        void healthChange() throws Exception {
+            change(custodian, "WS-0301", "{\"healthState\":\"NEEDS_MAINTENANCE\",\"reason\":\"%s\"}".formatted(REASON))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.healthState").value("NEEDS_MAINTENANCE"));
+            change(custodian, "WS-0301", "{\"healthState\":\"CONDEMNED_BER\",\"reason\":\"%s\"}".formatted(REASON))
+                    .andExpect(status().isConflict());
+        }
+
+        @Test
+        @DisplayName("a reason of at least 10 characters and at least one field are required; tokens are checked")
+        void validation() throws Exception {
+            change(custodian, "KB-0150", "{\"inventoryStatus\":\"IN_USE\",\"reason\":\"short\"}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[?(@.field == 'reason')]").exists());
+            change(custodian, "KB-0150", "{\"reason\":\"%s\"}".formatted(REASON))
+                    .andExpect(status().isBadRequest());
+            change(custodian, "KB-0150", "{\"inventoryStatus\":\"LOST\",\"reason\":\"%s\"}".formatted(REASON))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.fieldErrors[?(@.field == 'inventoryStatus')]").exists());
+        }
+
+        @Test
+        @DisplayName("lab users cannot change a unit's status")
+        void labUserForbidden() throws Exception {
+            change(assistant, "WS-0301", "{\"healthState\":\"NEEDS_MAINTENANCE\",\"reason\":\"%s\"}".formatted(REASON))
                     .andExpect(status().isForbidden());
         }
     }

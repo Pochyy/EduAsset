@@ -67,7 +67,7 @@ NFR targets are unchanged.
 | Req ID | Requirement (short) | SDD ref | Backend status + file | Frontend status + file | What's missing | Related TC |
 |---|---|---|---|---|---|---|
 | FR-2.01 | Link each issued 1-to-1 unit to a machine slot | CD 5/A3 | Done: `BE units/UnitStatusServiceImpl.transitionIntoSlot`. The unit also takes the machine's lab and location on `fix/slot-lab-link` only. | Done: `FE screens/LabInventory.tsx`. It reads `/labs/{labId}/inventory` on `fix/slot-lab-link` only. | Merge `fix/slot-lab-link` (incl. `V3` data fix) | TC-06, TC-07, TC-08, TC-09 |
-| FR-2.02 | Custodian marks an item "Require 1-to-1 Return" | CD 5/A3 | Partial: `PATCH /units/{id}` `requireOneToOne` is set per **unit** | Partial: `MasterLedger.tsx` toggle per unit | The SRS says per **item**. There is no item-level setting or endpoint. | TC-06, TC-07, TC-08, TC-09 |
+| FR-2.02 | Custodian marks an item "Require 1-to-1 Return" | CD 5/A3 | Done: `PATCH /units/{id}` with `requireOneToOne` writes `items.require_one_to_one` (per item, as the SRS says) | Done: `MasterLedger.tsx` toggle | — (the earlier report wrongly said per unit) | TC-06, TC-07, TC-08, TC-09 |
 | FR-2.03 | On replacement, find the IN_USE unit and prompt a scan | SD 7 | Done: `BE turnover/TurnoverService` (`POST /turnovers`) | Done: `FE screens/LabTurnoverScan.tsx` | — | TC-06, TC-07, TC-08, TC-09 |
 | FR-2.04 | Release only after RETURNED_EMPTY/PARTIAL or an approved exception | SD 7, State 4 | Done | Done | — | TC-06, TC-07, TC-08, TC-09 |
 | FR-2.05 | Valid scan → RETURNED_EMPTY and unlock | SD 7 | Done: `POST /turnovers/{id}/scan` | Done | — | TC-06, TC-07, TC-08, TC-09 |
@@ -89,8 +89,8 @@ NFR targets are unchanged.
 | FR-3.05 | Read QR codes through the webcam | CD 5/A4 | n/a | Done: `FE components/QrScannerDialog.tsx` (uses `jsqr`; the matrix names `html5-qrcode`) | Only the library differs from the matrix | TC-10 |
 | FR-3.06 | Master ledger with status and health | CD 5/A4 | Done: `GET /units`, `GET /units/{id}` | Done: `MasterLedger.tsx` | — | TC-10 |
 | FR-3.07 | Units enter only through a delivery record | CD 5/A4 | **Missing**: no `GET /deliveries` (SDD) or `/delivery-records` (contract), no `POST /intake`; the `delivery_records` table exists | Local: `ReceiveItems.tsx` requires a DR/PO (from the seed file) | Delivery-record and intake endpoints | TC-11, TC-12 |
-| FR-3.08 | Inventory status machine incl. IN_STOCK → RETIRED (v1.0); reject invalid transitions | State 4 | Partial: IN_STOCK → RETIRED added in group 2 (`UnitStatusServiceImpl.ALLOWED_STATUS`); rules return 409. No endpoint for a direct status change yet. | Local: `MasterLedger.tsx` follows the same rules (incl. IN_STOCK → RETIRED) but does not save | A save path for a direct change (group 3) | TC-11, TC-12 |
-| FR-3.09 | Health state; CONDEMNED_BER sets RETIRED | State 4 | Done in the service (`condemn()` sets both in one update) but only reachable through incidents | — | Reachable once repair/condemnation (FR-3.13–3.17, 3.29) exists | TC-11, TC-12 |
+| FR-3.08 | Inventory status machine incl. IN_STOCK → RETIRED (v1.0); reject invalid transitions | State 4 | Done (groups 2–3): IN_STOCK → RETIRED added; `PUT /units/{assetId}/status` (`BE units/UnitStatusChangeService`) saves a ledger change through `UnitStatusService` (409 on an invalid move) | Done (group 3): `MasterLedger.tsx` saves through the endpoint with a required reason | — | TC-11, TC-12 |
+| FR-3.09 | Health state; CONDEMNED_BER sets RETIRED | State 4 | Partial: health changes saved through `PUT /units/{assetId}/status` (group 3); CONDEMNED_BER only via `condemn()`, reachable once the condemnation decision exists | Partial: no health control on screen yet (the ledger changes inventory status) | Condemnation decision (group 7) | TC-11, TC-12 |
 | FR-3.10 | Lab reports a defect/jam/broken item with photo | CD 5/A4 | Done: `BE maintenance/IncidentService` (`POST /incidents`, Supabase Storage) | Done: `FE screens/LabReportIncident.tsx` | — | TC-11, TC-12 |
 | FR-3.11 | Recurring defect → NEEDS_MAINTENANCE plus a ticket | CD 5/A4 | Done | Done | — | TC-11, TC-12 |
 | FR-3.12 | Show active work orders to WIL users | CD 5/A4 | Done: `GET /work-orders` (lab-scoped) | Done: `FE screens/LabWorkOrders.tsx` | — | TC-11, TC-12 |
@@ -171,14 +171,13 @@ In **bold**: requirements that were Done but became Partial because of the v1.0 
 2. **Endpoint names.** v1.0's SDD still uses names that differ from the code and `API-CONTRACT.md` (`/flags`, `/reconciliations`, `/forecast`, `/purchase-requisitions/{id}/pdf` …). Proposal: new endpoints use the SDD names (`GET /deliveries`, `POST /intake/suggest`, `POST /intake`, `POST /issuances`, `GET /units/{assetId}/qr`, `POST /qr-sheets`, repairs, condemnations, replacements); existing endpoints keep their names; both are recorded in `API-CONTRACT.md`.
 3. **Another lab's unit: 403 or 404?** The request says 403. The code returns 404 on purpose (`UnitLedgerService.detail`: lab users cannot probe which asset IDs exist). The SDD's error table lists 403 only for "role not allowed".
 4. **Replacement rule failures: 422 or 409?** The SDD says 422; the contract uses 409. Proposal: 422 per the SDD.
-5. **FR-2.02 per item or per unit.** The SRS says per item; the code stores it per unit.
+5. ~~FR-2.02 per item or per unit~~: already per item (`PATCH /units/{id}` writes `items.require_one_to_one`). Nothing to decide.
 6. **The real-backend UI test rewrite** (branch `test/real-backend-ui`, not committed) still needs a run against the backend before `feat/missing-requirements` starts.
 
 ## Build plan (dependencies first)
 
 **Database.** The main tables already exist in `V1__init.sql`, including `item_issuances.lot_id` / `quantity` for lot issuance. New migrations:
 - `policy_settings.ai_monthly_cap` (FR-4.09), plus a way to count AI spend or requests;
-- an item-level `require_one_to_one` (FR-2.02), if decided;
 - the `eduasset_app` grants and RLS policies (NFR-S3, NFR-C2).
 
 | # | Group | Requirements | Depends on | Back end | Front end |
@@ -192,7 +191,7 @@ In **bold**: requirements that were Done but became Partial because of the v1.0 
 | 7 | Repair, BER and condemnation | FR-3.13–3.17, 3.29, 3.09, NFR-C1 | 3 | `POST /units/{id}/repairs`, return to service, `PUT /condemnations/{id}/decision`, `GET /condemnations/{id}/pdf` | Repair & BER calls the server; dashboard card from real data |
 | 8 | Verified replacement and integrity flags | FR-3.18–3.23, 3.25 | 3, 4, 7 | `GET /replacements/candidates`, `POST /replacements/{id}/validate`, `/submit`, `/confirm`, reject; DUPLICATE_REPLACEMENT, UNIT_AGE and REJECTED_REPLACEMENT flags | Verified Replacement calls the server; second approvers from the server |
 | 9 | Audit-log feed and term report | FR-3.24, 1.16 | 7, 8 | Read-only audit-log endpoint (custodian) | Dashboard "Recent activity"; term-report view |
-| 10 | 1-to-1 per item | FR-2.02 | 3 | Item-level flag (migration plus endpoint) | Setting on the item |
+| 10 | ~~1-to-1 per item~~ | FR-2.02 | — | Not needed: already stored per item (`items.require_one_to_one`) | — |
 | 11 | Performance | NFR-P1 (then P2) | 5 | Stored forecasts on read; 50-row pages | — |
 | 12 | Security hardening | NFR-S3, C2 | — | Migration: `eduasset_app` INSERT/SELECT-only on `audit_log`; RLS policies | — |
 | 13 | Backups | NFR-R4 | — | Scheduled `pg_dump` with 30-day retention; restore checklist | — |

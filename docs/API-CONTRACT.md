@@ -337,6 +337,20 @@ Returns the unit record + history. History entries are `{ event, actor, at }`, a
 `CENTRAL_CUSTODIAN`. `{ "serialNumber": "CR3V3P-88120", "requireOneToOne": true }`.
 `serialNumber` is optional and may be cleared. Writes a history entry.
 
+### `PUT /units/{assetId}/status`
+`CENTRAL_CUSTODIAN`. FR-3.08, FR-3.09 (SRS v1.0): a direct status and/or health change from the Master Ledger.
+
+```json
+{ "inventoryStatus": "RETIRED", "healthState": null, "reason": "Found cracked on delivery; returned to the supplier." }
+```
+
+At least one of `inventoryStatus` / `healthState`; `reason` 10–500 characters, kept in the unit history
+and the audit log. Every change goes through the server-side state machine (section 3): an invalid
+move is `409 INVALID_STATUS_TRANSITION`. A unit leaving a machine slot is taken out of it in the
+same update. Refused with `409` because they have their own workflow: putting a 1-to-1 consumable
+into use (a turnover, FR-2.04) and `CONDEMNED_BER` (the condemnation decision, FR-3.29).
+Returns the unit detail.
+
 ### `POST /units/{assetId}/reprint-qr`
 Returns/queues a printable label. QR payload is `/items/{assetId}` per the SDD; the scanner also
 accepts a raw asset ID. Status is
