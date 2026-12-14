@@ -125,6 +125,18 @@ class AuditLogIntegrationTest {
     }
 
     @Test
+    @DisplayName("every table has Row Level Security on, closing Supabase's public API (NFR-C2, V7)")
+    void rowLevelSecurity() {
+        Integer open = jdbc.queryForObject("""
+                SELECT count(*) FROM pg_tables t
+                  JOIN pg_class c ON c.relname = t.tablename
+                  JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = t.schemaname
+                 WHERE t.schemaname = 'public' AND t.tablename <> 'flyway_schema_history' AND NOT c.relrowsecurity
+                """, Integer.class);
+        assertThat(open).isZero();
+    }
+
+    @Test
     @DisplayName("lab users cannot read the audit log")
     void labForbidden() throws Exception {
         log(assistant, "").andExpect(status().isForbidden());
