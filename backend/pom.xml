@@ -20,7 +20,8 @@
         <java.version>17</java.version>
         <maven.compiler.release>17</maven.compiler.release>
         <jjwt.version>0.13.0</jjwt.version>
-        <openpdf.version>2.2.5</openpdf.version>
+        <!-- OpenPDF 2.1+ is compiled for Java 21; 2.0.x is the newest line that runs on Java 17. -->
+        <openpdf.version>2.0.3</openpdf.version>
         <embedded-postgres.version>2.2.3</embedded-postgres.version>
         <embedded-postgres-binaries.version>17.12.0</embedded-postgres-binaries.version>
     </properties>
