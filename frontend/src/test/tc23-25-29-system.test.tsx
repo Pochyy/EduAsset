@@ -117,3 +117,34 @@ describe('TC-29 generated forms', () => {
     expect(print.status).toBe(200)
   })
 })
+
+describe('FR-4.09 monthly AI cap in policy settings', () => {
+  async function openPolicy() {
+    const rendered = await renderApp('/central/alerts')
+    await rendered.user.click(screen.getByRole('button', { name: /policy settings/i }))
+    return { ...rendered, dialog: await screen.findByRole('dialog', { name: /policy settings/i }) }
+  }
+
+  it('shows the server’s cap, and a negative amount is refused before anything is sent', async () => {
+    const policy = await read<{ aiMonthlyCap: number }>('custodian', '/settings/policy')
+    const { user, backend, dialog } = await openPolicy()
+    const cap = within(dialog).getByLabelText(/monthly ai spending cap/i)
+    expect(Number((cap as HTMLInputElement).value)).toBe(Number(policy.aiMonthlyCap))
+
+    await user.clear(cap)
+    await user.type(cap, '-5')
+    await user.click(within(dialog).getByRole('button', { name: /save policy/i }))
+    expect(within(dialog).getByText('Enter an amount from ₱0 to ₱1,000,000.')).toBeInTheDocument()
+    expect(backend.callsTo('PUT', '/settings/policy')).toHaveLength(0)
+  })
+
+  it('the cap is saved with the policy (here unchanged, so the run leaves the policy as it was)', async () => {
+    const policy = await read<{ aiMonthlyCap: number }>('custodian', '/settings/policy')
+    const { user, backend, dialog } = await openPolicy()
+    await user.click(within(dialog).getByRole('button', { name: /save policy/i }))
+    await waitFor(() => expect(backend.callsTo('PUT', '/settings/policy')[0]?.status).toBe(200))
+    const [saved] = backend.callsTo('PUT', '/settings/policy')
+    expect((saved.body as { aiMonthlyCap: number }).aiMonthlyCap).toBe(Number(policy.aiMonthlyCap))
+    expect((saved.response as { aiMonthlyCap: number }).aiMonthlyCap).toBe(Number(policy.aiMonthlyCap))
+  })
+})

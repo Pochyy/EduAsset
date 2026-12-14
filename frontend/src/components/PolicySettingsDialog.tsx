@@ -21,7 +21,11 @@ interface Drafts {
   berThreshold: string
   dormantDays: string
   lotCutoff: string
+  aiCap: string
 }
+
+/** The server's default monthly AI cap in pesos (V6), shown until the server sends its value. */
+const DEFAULT_AI_CAP = 500
 
 const draftsFrom = (policy: {
   varianceNormalPct: number
@@ -32,6 +36,7 @@ const draftsFrom = (policy: {
   berThresholdPct: number
   dormantDays: number
   lotUnitCostCutoff: number
+  aiMonthlyCap?: number
 }): Drafts => ({
   varianceNormal: String(policy.varianceNormalPct),
   varianceLock: String(policy.varianceLockPct),
@@ -41,6 +46,7 @@ const draftsFrom = (policy: {
   berThreshold: String(policy.berThresholdPct),
   dormantDays: String(policy.dormantDays),
   lotCutoff: String(policy.lotUnitCostCutoff),
+  aiCap: String(policy.aiMonthlyCap ?? DEFAULT_AI_CAP),
 })
 
 export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProps) {
@@ -65,6 +71,7 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
   const berThreshold = Number(drafts.berThreshold)
   const dormantDays = Number(drafts.dormantDays)
   const lotCutoff = Number(drafts.lotCutoff)
+  const aiCap = Number(drafts.aiCap)
 
   const normalValid = Number.isInteger(normal) && normal >= 0 && normal < lock
   const lockValid = Number.isInteger(lock) && lock > normal && lock <= 100
@@ -84,6 +91,9 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
     Number.isInteger(dormantDays) && dormantDays >= 1 && dormantDays <= 365
   const lotCutoffValid =
     Number.isFinite(lotCutoff) && lotCutoff > 0 && lotCutoff <= 1000000
+  // 0 switches the AI suggestions off; staff then enter every item by hand.
+  const aiCapValid =
+    drafts.aiCap.trim() !== '' && Number.isFinite(aiCap) && aiCap >= 0 && aiCap <= 1000000
 
   const normalError = tried && !normalValid
     ? 'Enter a whole number from 0 up to, but not including, the lock band.'
@@ -109,6 +119,9 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
   const lotCutoffError = tried && !lotCutoffValid
     ? 'Enter an amount above ₱0.'
     : undefined
+  const aiCapError = tried && !aiCapValid
+    ? 'Enter an amount from ₱0 to ₱1,000,000.'
+    : undefined
 
   const valid =
     normalValid &&
@@ -118,7 +131,8 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
     thresholdValid &&
     berValid &&
     dormantValid &&
-    lotCutoffValid
+    lotCutoffValid &&
+    aiCapValid
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -136,6 +150,7 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
         berThresholdPct: berThreshold,
         dormantDays,
         lotUnitCostCutoff: lotCutoff,
+        aiMonthlyCap: aiCap,
       })
     } catch (error) {
       showToast('error', 'Policy not saved', errorMessage(error))
@@ -147,7 +162,7 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
     showToast(
       'success',
       'Policy settings updated',
-      `Variance ${normal}%/${lock}%, forecast ${forecastWindow}/${lowVolumeWindow} days, BER ${berThreshold}%, dormancy ${dormantDays} days.`,
+      `Variance ${normal}%/${lock}%, forecast ${forecastWindow}/${lowVolumeWindow} days, BER ${berThreshold}%, dormancy ${dormantDays} days, AI cap ₱${aiCap.toLocaleString()} a month.`,
     )
     onClose()
   }
@@ -157,7 +172,7 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
       open={open}
       onClose={onClose}
       title="Policy settings"
-      eyebrow="Custodian-only · FR-1.05, 1.16, 3.14, 3.27, 3.28"
+      eyebrow="Custodian-only · FR-1.05, 1.16, 3.14, 3.27, 3.28, 4.09"
       className="max-w-xl"
       footer={
         <>
@@ -173,7 +188,7 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
       <form id="policy-settings" onSubmit={save} noValidate className="flex flex-col gap-5">
         <p className="text-sm leading-relaxed text-muted">
           These are the Property Office policy values used by forecasting, requisition review,
-          repair decisions, dormancy monitoring and lot tracking. Changes apply immediately to new
+          repair decisions, dormancy monitoring, lot tracking and AI item suggestions. Changes apply immediately to new
           calculations; existing decisions keep the values stored when they were made.
         </p>
 
@@ -355,6 +370,29 @@ export function PolicySettingsDialog({ open, onClose }: PolicySettingsDialogProp
                 setDrafts((current) => ({ ...current, lotCutoff: event.target.value }))
               }
               aria-invalid={Boolean(lotCutoffError)}
+            />
+          </Field>
+        </fieldset>
+
+        <fieldset className="m-0 flex flex-col gap-4 border-0 p-0">
+          <legend className="text-[13px] font-semibold text-ink">AI item suggestions</legend>
+          <Field
+            label="Monthly AI spending cap (₱)"
+            htmlFor="policy-ai-cap"
+            error={aiCapError}
+            hint="When this month’s AI photo suggestions reach this amount, Receive New Items switches to manual entry until next month. 0 turns the suggestions off."
+          >
+            <Input
+              id="policy-ai-cap"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step={1}
+              value={drafts.aiCap}
+              onChange={(event) =>
+                setDrafts((current) => ({ ...current, aiCap: event.target.value }))
+              }
+              aria-invalid={Boolean(aiCapError)}
             />
           </Field>
         </fieldset>

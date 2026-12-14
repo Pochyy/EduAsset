@@ -80,6 +80,11 @@ export interface PolicySettings {
   dormantDays: number
   /** Sample SRS value until the Property Office supplies the real lot cut-off. */
   lotUnitCostCutoff: number
+  /**
+   * FR-4.09: pesos the AI photo suggestions may spend per month; at the cap, intake falls back to
+   * manual entry. From GET /settings/policy (the seed file has none; the server default is 500).
+   */
+  aiMonthlyCap?: number
 }
 
 export interface TermCalendar {

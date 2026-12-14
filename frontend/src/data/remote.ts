@@ -216,7 +216,7 @@ export const toWorkOrder = (w: WorkOrderDto): SeedWorkOrder => ({
   closedAt: w.closedAt,
 })
 
-export const toPolicy = (p: Record<keyof PolicySettings, number | string>): PolicySettings => ({
+export const toPolicy = (p: Record<keyof PolicySettings, number | string | null>): PolicySettings => ({
   varianceNormalPct: Number(p.varianceNormalPct),
   varianceLockPct: Number(p.varianceLockPct),
   forecastWindowDays: Number(p.forecastWindowDays),
@@ -225,6 +225,7 @@ export const toPolicy = (p: Record<keyof PolicySettings, number | string>): Poli
   berThresholdPct: Number(p.berThresholdPct),
   dormantDays: Number(p.dormantDays),
   lotUnitCostCutoff: Number(p.lotUnitCostCutoff),
+  aiMonthlyCap: p.aiMonthlyCap == null ? undefined : Number(p.aiMonthlyCap),
 })
 
 /** Overlays the server's stock, lead time, buffer and PR number onto the forecast rows. */

@@ -124,7 +124,7 @@ NFR targets are unchanged.
 | FR-4.06 | Staff type the quantity; never AI-derived | SD 9 | Done (group 4): `POST /intake` requires a typed quantity 1–500 | Done | — | TC-19, TC-20, TC-21 |
 | FR-4.07 | Explicit confirmation before saving | SD 9 | Done (group 4): `confirmed` must be true | Done: confirmation checkbox | — | TC-19, TC-20, TC-21 |
 | FR-4.08 | Save: one IN_STOCK record per unit with QR sheet, or one lot for a lot-tracked item (v1.0) | SD 9 | Done (group 4): both branches of `POST /intake`; QR sheet via `POST /qr-sheets` | Done (group 4) | — | TC-19, TC-20, TC-21 |
-| FR-4.09 | Manual form when the AI fails, is wrong, offline, or the monthly AI cap is reached (v1.0) | SD 9; SDD `ai_monthly_cap`, `503 AI_CAP_REACHED` | Done (group 6): 503 `AI_UNAVAILABLE` (timeout, 429, error, no key) and 503 `AI_CAP_REACHED`; cap = `policy.aiMonthlyCap` (₱, V6) vs requests × `VISION_AI_COST_PER_REQUEST_PHP` | Done (group 6): "Continue manually" with the server's reason; manual save always works. No cap field on the settings screen yet | Cap field in Policy Settings (front end) | TC-19, TC-20, TC-21 |
+| FR-4.09 | Manual form when the AI fails, is wrong, offline, or the monthly AI cap is reached (v1.0) | SD 9; SDD `ai_monthly_cap`, `503 AI_CAP_REACHED` | Done (group 6): 503 `AI_UNAVAILABLE` (timeout, 429, error, no key) and 503 `AI_CAP_REACHED`; cap = `policy.aiMonthlyCap` (₱, V6) vs requests × `VISION_AI_COST_PER_REQUEST_PHP` | Done (group 6): "Continue manually" with the server's reason; manual save always works. The cap is set in Policy Settings (`PolicySettingsDialog.tsx`, "Monthly AI spending cap"; 0 turns the suggestions off) | — | TC-19, TC-20, TC-21 |
 | FR-4.10 | AI never counts units, reads serials or judges newness | CD 5/A5 | Done (group 6): prompt forbids it and only name/category are read from the answer | Done | — | TC-19, TC-20, TC-21 |
 
 ### Non-functional requirements
@@ -158,11 +158,11 @@ NFR targets are unchanged.
 
 | Status | Count | Requirements |
 |---|---|---|
-| Done | 70 | All of Module 1 except the items below; all of Module 2; FR-3.01–3.04, 3.06–3.25, 3.27–3.29; all of Module 4 except FR-4.09's settings field; NFR-U3, P3, S1, S2, S4, R1–R3, C2 |
-| Partial | 11 | FR-1.08 / NFR-P1 (re-measure p95 after the cache), FR-1.16 (no term-report screen), FR-3.05 (library differs from the matrix), FR-3.26 (endpoint names differ from the SDD), FR-4.09 (no cap field on the settings screen), NFR-S3 (no separate app role), NFR-S5 (HTTPS is hosting), NFR-R4 (switch the backup job on), NFR-C1 (form names still open in the SRS), NFR-H1 |
+| Done | 71 | All of Module 1 except the items below; all of Module 2; FR-3.01–3.04, 3.06–3.25, 3.27–3.29; all of Module 4; NFR-U3, P3, S1, S2, S4, R1–R3, C2 |
+| Partial | 10 | FR-1.08 / NFR-P1 (re-measure p95 after the cache), FR-1.16 (no term-report screen), FR-3.05 (library differs from the matrix), FR-3.26 (endpoint names differ from the SDD), NFR-S3 (no separate app role), NFR-S5 (HTTPS is hosting), NFR-R4 (switch the backup job on), NFR-C1 (form names still open in the SRS), NFR-H1 |
 | Not code (studies, load test or hosting) | 5 | NFR-U1, U2, U4, P2, R5 |
 
-**No requirement is missing on the back end any more.** What remains is front-end wiring (term report, AI cap setting), hosting (HTTPS, Supabase plan), switching on the backup job, and the studies and load test.
+**No requirement is missing on the back end any more.** What remains is front-end wiring (term report), hosting (HTTPS, Supabase plan), switching on the backup job, and the studies and load test.
 
 ## Points to decide before building
 
