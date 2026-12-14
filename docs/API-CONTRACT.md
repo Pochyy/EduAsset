@@ -474,7 +474,12 @@ replacement, dormant, variance, reconciliation.
 >   anything else becomes `IN_STOCK` units whose IDs continue the item's pattern (`KB-0154` → `KB-0155`;
 >   a new item starts at `<CODE>-0001`) (`recordedAs: "UNITS"`, `units[]` with `assetId` and `qrPayload`).
 >   `201`; unknown delivery or item `404`. Custodian only.
-> - `POST /intake/suggest` (multipart image) — the AI suggestion; see the AI gateway.
+> - `POST /intake/suggest` (multipart `photo`, JPEG or PNG ≤ 5 MB) — the AI suggestion:
+>   `{ "suggestedName": "Keyboard", "suggestedCategory": "DURABLE_PERIPHERAL", "model": "…" }` (category `null` if
+>   the AI answered outside the fixed list). `400` for a bad photo; `503 AI_CAP_REACHED` when this month's
+>   requests × `VISION_AI_COST_PER_REQUEST_PHP` reach `policy.aiMonthlyCap` (₱); `503 AI_UNAVAILABLE` on a
+>   timeout (10 s), 429 or provider error. Either 503 sends the user to manual registration. Custodian only.
+>   `GET/PUT /settings/policy` include `aiMonthlyCap` (optional on PUT: left out, it is kept).
 > - `GET /units/{assetId}/qr` — one label as a PDF. `POST /qr-sheets` `{ "assetIds": ["KB-0155", …] }` — a
 >   24-per-A4 label sheet PDF (1–500 IDs; unknown ID `404`). Each label is the QR code
 >   (`/items/{assetId}`, never status) with the asset ID under it. Custodian only.

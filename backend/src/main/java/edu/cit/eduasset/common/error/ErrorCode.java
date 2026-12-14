@@ -41,6 +41,8 @@ public final class ErrorCode {
 
     // §8 Intake
     public static final String AI_UNAVAILABLE = "AI_UNAVAILABLE";
+    /** SRS v1.0 FR-4.09: this month's AI spend has reached the Property Office's cap. */
+    public static final String AI_CAP_REACHED = "AI_CAP_REACHED";
 
     // §9 Photos
     /** Supabase Storage refused or did not answer an upload or signing request. */

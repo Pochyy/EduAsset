@@ -52,6 +52,14 @@ eduasset:
     signed-url-ttl-seconds: 300
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  # AI-assisted intake (SDD AI Gateway, FR-4.03, NFR-P3, NFR-S4). The key stays on the server.
+  ai:
+    api-key: ${VISION_AI_API_KEY:}
+    model: ${VISION_AI_MODEL:gemini-3.5-flash-lite}
+    base-url: ${VISION_AI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+    timeout-seconds: 10
+    # Estimated cost of one suggestion in pesos, counted against policy.aiMonthlyCap (FR-4.09).
+    cost-per-request-php: ${VISION_AI_COST_PER_REQUEST_PHP:0.10}
   seed:
     # Read only by the dev profile.
     path: ${SEED_DATA_PATH:../docs/SEED-DATA.json}

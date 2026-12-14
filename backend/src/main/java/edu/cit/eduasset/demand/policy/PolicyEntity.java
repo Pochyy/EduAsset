@@ -41,6 +41,9 @@ public class PolicyEntity {
     @Column(name = "lot_unit_cost_cutoff", nullable = false)
     private BigDecimal lotUnitCostCutoff;
 
+    @Column(name = "ai_monthly_cap", nullable = false)
+    private BigDecimal aiMonthlyCap;
+
     @Column(name = "updated_by")
     private String updatedBy;
 
@@ -55,6 +58,7 @@ public class PolicyEntity {
     public BigDecimal getBerThresholdPct() { return berThresholdPct; }
     public int getDormantDays() { return dormantDays; }
     public BigDecimal getLotUnitCostCutoff() { return lotUnitCostCutoff; }
+    public BigDecimal getAiMonthlyCap() { return aiMonthlyCap; }
 
     void apply(PolicyDto d, String actorId, OffsetDateTime at) {
         this.varianceNormalPct = d.varianceNormalPct();
@@ -65,6 +69,9 @@ public class PolicyEntity {
         this.berThresholdPct = d.berThresholdPct();
         this.dormantDays = d.dormantDays();
         this.lotUnitCostCutoff = d.lotUnitCostCutoff();
+        if (d.aiMonthlyCap() != null) {
+            this.aiMonthlyCap = d.aiMonthlyCap();
+        }
         this.updatedBy = actorId;
         this.updatedAt = at;
     }
@@ -72,6 +79,6 @@ public class PolicyEntity {
     PolicyDto toDto() {
         return new PolicyDto(varianceNormalPct, varianceLockPct, forecastWindowDays,
                 lowVolumeWindowDays, lowVolumeIssueThreshold, berThresholdPct, dormantDays,
-                lotUnitCostCutoff);
+                lotUnitCostCutoff, aiMonthlyCap);
     }
 }

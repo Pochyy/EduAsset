@@ -117,15 +117,15 @@ NFR targets are unchanged.
 | Req ID | Requirement (short) | SDD ref | Backend status + file | Frontend status + file | What's missing | Related TC |
 |---|---|---|---|---|---|---|
 | FR-4.01 | Receive form requires a DR or PO | CD 5/A5 | Done (group 4): `GET /deliveries` | Done (group 4): `ReceiveItems.tsx` step 1 | — | TC-19, TC-20, TC-21 |
-| FR-4.02 | One item type per photo | SD 9 | **Missing**: no `POST /intake/suggest` | Local: "Use sample photo" | Suggest endpoint | TC-19, TC-20, TC-21 |
-| FR-4.03 | Photo sent from the back end; key never reaches the client | SD 9 | **Missing**: no `intake/` package or `VisionAiClient`. The key exists in `backend/.env` (`VISION_AI_API_KEY`) and works. | Simulated (hard-coded suggestion) | AI gateway | TC-19, TC-20, TC-21 |
-| FR-4.04 | AI returns only name plus category from a fixed list (JSON) | SD 9 | **Missing** | Simulated | Category whitelist mapping | TC-19, TC-20, TC-21 |
-| FR-4.05 | Pre-fill the form; staff can edit | SD 9 | Done for saving (group 4); the pre-fill comes from the AI in group 6 | Done: editable form; suggestion still simulated until group 6 | Real AI suggestion (group 6) | TC-19, TC-20, TC-21 |
+| FR-4.02 | One item type per photo | SD 9 | Done (group 6): `POST /intake/suggest` takes one JPEG/PNG photo ≤ 5 MB | Done (group 6): `ReceiveItems.tsx` uploads the photo | — | TC-19, TC-20, TC-21 |
+| FR-4.03 | Photo sent from the back end; key never reaches the client | SD 9 | Done (group 6): Gemini called from the server with `x-goog-api-key` from `VISION_AI_API_KEY`; key masked in logs and never returned | Done: the screen only calls `/intake/suggest` | — | TC-19, TC-20, TC-21 |
+| FR-4.04 | AI returns only name plus category from a fixed list (JSON) | SD 9 | Done (group 6): JSON schema with the category enum; an answer outside the list returns category null | Done: suggestion shown for confirmation | — | TC-19, TC-20, TC-21 |
+| FR-4.05 | Pre-fill the form; staff can edit | SD 9 | Done (groups 4, 6) | Done (group 6): the real suggestion pre-fills the editable form | — | TC-19, TC-20, TC-21 |
 | FR-4.06 | Staff type the quantity; never AI-derived | SD 9 | Done (group 4): `POST /intake` requires a typed quantity 1–500 | Done | — | TC-19, TC-20, TC-21 |
 | FR-4.07 | Explicit confirmation before saving | SD 9 | Done (group 4): `confirmed` must be true | Done: confirmation checkbox | — | TC-19, TC-20, TC-21 |
 | FR-4.08 | Save: one IN_STOCK record per unit with QR sheet, or one lot for a lot-tracked item (v1.0) | SD 9 | Done (group 4): both branches of `POST /intake`; QR sheet via `POST /qr-sheets` | Done (group 4) | — | TC-19, TC-20, TC-21 |
-| FR-4.09 | Manual form when the AI fails, is wrong, offline, or the monthly AI cap is reached (v1.0) | SD 9; SDD `ai_monthly_cap` policy, `503 AI_CAP_REACHED` | **Missing**: no AI_UNAVAILABLE / AI_CAP_REACHED path; no `ai_monthly_cap` in `policy_settings` | Partial: the manual form works but saves locally; no cap setting in `PolicySettingsDialog.tsx` | `ai_monthly_cap` (migration + policy + settings screen), spend tracking, 503 paths, manual save through `POST /intake` | TC-19, TC-20, TC-21 |
-| FR-4.10 | AI never counts units, reads serials or judges newness | CD 5/A5 | **Missing** (enforce by prompt and by ignoring extra fields) | Simulated | Part of the AI gateway | TC-19, TC-20, TC-21 |
+| FR-4.09 | Manual form when the AI fails, is wrong, offline, or the monthly AI cap is reached (v1.0) | SD 9; SDD `ai_monthly_cap`, `503 AI_CAP_REACHED` | Done (group 6): 503 `AI_UNAVAILABLE` (timeout, 429, error, no key) and 503 `AI_CAP_REACHED`; cap = `policy.aiMonthlyCap` (₱, V6) vs requests × `VISION_AI_COST_PER_REQUEST_PHP` | Done (group 6): "Continue manually" with the server's reason; manual save always works. No cap field on the settings screen yet | Cap field in Policy Settings (front end) | TC-19, TC-20, TC-21 |
+| FR-4.10 | AI never counts units, reads serials or judges newness | CD 5/A5 | Done (group 6): prompt forbids it and only name/category are read from the answer | Done | — | TC-19, TC-20, TC-21 |
 
 ### Non-functional requirements
 
@@ -137,11 +137,11 @@ NFR targets are unchanged.
 | NFR-U4 | AI top-1 accuracy on a labelled WIL photo set | A5, §8 | Missing (needs the AI gateway) | — | Accuracy test harness and photo set | TC-22, TC-26, TC-27, TC-28 |
 | NFR-P1 | ≤ 2 s for 95% of requests | §4.4, §7.3 | Partial: `ForecastService.recomputeAll` recomputes and saves every item on each read (QA: about 3 s). Default page size is 20 and the cap is 100; the SDD says 50 rows. | — | Serve stored forecasts on read; page size per SDD | TC-24, TC-20 |
 | NFR-P2 | ≥ 30 concurrent users | §4.4, §7.3 | Not measured | — | Load test | TC-24, TC-20 |
-| NFR-P3 | AI within 10 s, then fallback | SD 9, §5.4 | Missing | Simulated (fixed 1.2 s) | 10 s timeout in the AI client | TC-24, TC-20 |
+| NFR-P3 | AI within 10 s, then fallback | SD 9, §5.4 | Done (group 6): 5 s connect / 10 s read timeout, then 503 AI_UNAVAILABLE | Done: falls back to manual | — | TC-24, TC-20 |
 | NFR-S1 | Role-based access; lab users cannot approve | §7.1 | Done: Spring Security plus `@PreAuthorize` on each controller | Done: routes and menus by role | — | TC-21, TC-22, TC-23 |
 | NFR-S2 | Every entry has a user ID and timestamp | §7.2 | Done: `AuditLogService.record(actor, …)` | — | — | TC-21, TC-22, TC-23 |
 | NFR-S3 | Audit log uneditable | §4.4 | Partial: triggers in V1 block UPDATE/DELETE/TRUNCATE | — | The SDD's INSERT/SELECT-only grant for the `eduasset_app` role is absent (no GRANT in migrations) | TC-21, TC-22, TC-23 |
-| NFR-S4 | AI key on the back end only | §6.3, §7.3 | Key stored in `backend/.env` (git-ignored, never committed); no client yet | No key in `frontend/` (checked) | AI gateway reading it from the environment | TC-21, TC-22, TC-23 |
+| NFR-S4 | AI key on the back end only | §6.3, §7.3 | Done (group 6): key read from `VISION_AI_API_KEY` (`backend/.env`, git-ignored); `AiProperties.toString` masks it | Done: no key in `frontend/` | — | TC-21, TC-22, TC-23 |
 | NFR-S5 | HTTPS; salted password hashes | §7.1, §7.3 | Partial: BCrypt via `PasswordEncoder` (`BE auth/AuthService`) | — | HTTPS (hosting; runs locally on http) | TC-21, TC-22, TC-23 |
 | NFR-R1 | Manual intake always available | SD 9, §5.4 | Done (group 4): manual registration saves through `POST /intake`, which does not depend on the AI | Done: "Register manually" path | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |
 | NFR-R2 | Record-to-physical match rate; every status change audited | §5.3, §7.2 | Done: reconciliation and audited status changes | Done: match-rate table in `Reconciliation.tsx` | — | TC-20, TC-21, TC-23, TC-25, TC-29, TC-30 |

@@ -67,6 +67,9 @@ public class PolicyService {
         appendIfChanged(sb, "berThresholdPct", before.berThresholdPct(), after.berThresholdPct());
         appendIfChanged(sb, "dormantDays", before.dormantDays(), after.dormantDays());
         appendIfChanged(sb, "lotUnitCostCutoff", before.lotUnitCostCutoff(), after.lotUnitCostCutoff());
+        if (after.aiMonthlyCap() != null) {
+            appendIfChanged(sb, "aiMonthlyCap", before.aiMonthlyCap(), after.aiMonthlyCap());
+        }
         return sb.isEmpty() ? "No effective change." : sb.toString();
     }
 

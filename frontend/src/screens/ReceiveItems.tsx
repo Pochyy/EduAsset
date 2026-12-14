@@ -74,6 +74,33 @@ type AiState = 'idle' | 'loading' | 'ok' | 'error'
 interface IntakePhoto {
   name: string
   previewUrl: string | null
+  file: File
+}
+
+/** POST /intake/suggest (SDD): the AI's suggestion only, never a quantity (FR-4.04, FR-4.10). */
+interface AiSuggestion {
+  suggestedName: string
+  suggestedCategory: 'DURABLE' | 'DURABLE_PERIPHERAL' | 'CONSUMABLE' | null
+}
+
+/** The server's category → this screen's category; a consumable's kind is guessed from its name. */
+const screenCategory = (suggestion: AiSuggestion) => {
+  switch (suggestion.suggestedCategory) {
+    case 'DURABLE_PERIPHERAL':
+      return 'Durable · Peripheral'
+    case 'DURABLE':
+      return 'Durable · Equipment'
+    case 'CONSUMABLE':
+      return /toner|drum|cartridge/i.test(suggestion.suggestedName)
+        ? 'Consumable · Toner / drum'
+        : /filament|spool/i.test(suggestion.suggestedName)
+          ? 'Consumable · Filament'
+          : /paper|ream|roll/i.test(suggestion.suggestedName)
+            ? 'Consumable · Paper'
+            : ''
+    default:
+      return ''
+  }
 }
 
 export function ReceiveItems() {
@@ -134,7 +161,8 @@ export function ReceiveItems() {
   const [delivery, setDelivery] = useState('')
   const [photo, setPhoto] = useState<IntakePhoto | null>(null)
   const [ai, setAi] = useState<AiState>('idle')
-  const [simulateFailure, setSimulateFailure] = useState(false)
+  const [suggestion, setSuggestion] = useState<AiSuggestion | null>(null)
+  const [aiError, setAiError] = useState('')
   const [source, setSource] = useState<'ai' | 'manual'>('ai')
   const [name, setName] = useState('')
   const [category, setCategory] = useState('')
@@ -188,11 +216,6 @@ export function ReceiveItems() {
       : undefined
   const confirmError = tried3 && !confirmed ? 'Confirm the details before saving.' : undefined
 
-  const suggestion =
-    delivery === 'DR-119'
-      ? { name: 'Laser toner cartridge', category: 'Consumable · Toner / drum' }
-      : { name: 'Keyboard', category: 'Durable · Peripheral' }
-
   const quantityPreview =
     Number.isInteger(quantityNumber) && quantityNumber > 0 ? quantityNumber : 'N'
 
@@ -204,34 +227,48 @@ export function ReceiveItems() {
 
   function choosePhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
-    if (!file || !file.type.startsWith('image/')) return
-    setPhoto({ name: file.name, previewUrl: URL.createObjectURL(file) })
+    event.target.value = ''
+    if (!file) return
+    // The AI gateway takes JPEG or PNG up to 5 MB (SDD section 6.3).
+    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setAiError(`${file.name} can’t be used. Choose a JPEG or PNG photo of at most 5 MB.`)
+      setAi('error')
+      return
+    }
+    setPhoto({ name: file.name, previewUrl: URL.createObjectURL(file), file })
+    setSuggestion(null)
+    setAiError('')
     setAi('idle')
   }
 
-  function useSamplePhoto() {
-    setPhoto({ name: 'sample-item.jpg', previewUrl: null })
-    setAi('idle')
-  }
-
-  function askAi() {
+  /** Sends the photo to POST /intake/suggest; the backend alone calls the AI (FR-4.03, NFR-S4). */
+  async function askAi() {
     if (!photo) {
       setTried2(true)
       return
     }
     if (ai === 'loading') return
     setAi('loading')
-    window.setTimeout(() => {
-      setAi(simulateFailure ? 'error' : 'ok')
-    }, 1200)
+    const form = new FormData()
+    form.append('photo', photo.file)
+    try {
+      setSuggestion(await post<AiSuggestion>('/intake/suggest', form))
+      setAi('ok')
+    } catch (error) {
+      // 503 AI_UNAVAILABLE / AI_CAP_REACHED (or a photo the server refused): register manually.
+      setAiError(errorMessage(error))
+      setAi('error')
+    }
   }
 
   function useSuggestion() {
+    if (!suggestion) return
+    const label = screenCategory(suggestion)
     setStep(3)
     setSource('ai')
-    setName(suggestion.name)
-    setCategory(suggestion.category)
-    setOneToOne(suggestion.category.includes('Toner'))
+    setName(suggestion.suggestedName)
+    setCategory(label)
+    setOneToOne(label.includes('Toner'))
     setConfirmed(false)
     setTried3(false)
   }
@@ -276,8 +313,8 @@ export function ReceiveItems() {
         unitCost: unitCost.trim() !== '' && Number.isFinite(cost) && cost >= 0 ? cost : undefined,
         requireOneToOne: effectiveOneToOne,
         confirmed: true,
-        suggestedName: source === 'ai' ? suggestion.name : undefined,
-        suggestedCategory: source === 'ai' ? serverCategory(suggestion.category) : undefined,
+        suggestedName: source === 'ai' ? suggestion?.suggestedName : undefined,
+        suggestedCategory: source === 'ai' ? (suggestion?.suggestedCategory ?? undefined) : undefined,
       })
     } catch (error) {
       showToast('error', 'Not saved', errorMessage(error))
@@ -503,7 +540,7 @@ export function ReceiveItems() {
             >
               <input
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png"
                 onChange={choosePhoto}
                 className="sr-only"
               />
@@ -533,36 +570,15 @@ export function ReceiveItems() {
                 )}
               </span>
             </label>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-muted">
-                The photo stays in this browser; nothing is uploaded in the prototype.
-              </span>
-              <button
-                type="button"
-                onClick={useSamplePhoto}
-                className="min-h-11 rounded-control px-1 text-xs font-semibold text-rust underline underline-offset-2 transition-colors hover:text-amber-press"
-              >
-                Use sample photo
-              </button>
-            </div>
+            <span className="text-xs text-muted">
+              JPEG or PNG, at most 5 MB. Only the photo is sent, from the server, to the vision AI;
+              nothing about you is.
+            </span>
             {photoError ? (
               <span role="alert" className="text-xs font-medium text-danger">
                 {photoError}
               </span>
             ) : null}
-
-            <label className="flex min-h-11 items-center gap-2.5 text-[13px] text-neutral-text">
-              <input
-                type="checkbox"
-                checked={simulateFailure}
-                onChange={(event) => {
-                  setSimulateFailure(event.target.checked)
-                  setAi('idle')
-                }}
-                className="h-[18px] w-[18px] accent-rust"
-              />
-              Demo: simulate AI service unavailable
-            </label>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Button variant="ghost" onClick={() => setStep(1)}>
@@ -572,7 +588,7 @@ export function ReceiveItems() {
                 <Button variant="secondary" onClick={manual}>
                   Register manually
                 </Button>
-                <Button onClick={askAi} disabled={ai === 'loading'}>
+                <Button onClick={() => void askAi()} disabled={ai === 'loading'}>
                   {ai === 'loading' ? 'Asking AI…' : 'Get AI suggestion'}
                 </Button>
               </div>
@@ -604,7 +620,7 @@ export function ReceiveItems() {
                     AI suggestion unavailable
                   </strong>
                   <span className="text-[13px] leading-relaxed text-ink">
-                    No internet connection or the AI service returned an error. Use the manual
+                    {aiError || 'The AI service could not be reached.'} Use the manual
                     registration form; intake still works.
                   </span>
                   <Button variant="secondary" className="self-start" onClick={manual}>
@@ -613,15 +629,17 @@ export function ReceiveItems() {
                 </span>
               </div>
             ) : null}
-            {ai === 'ok' ? (
+            {ai === 'ok' && suggestion ? (
               <div className="flex items-start gap-3 rounded-control border border-warning-line bg-warning-bg p-4">
                 <Sparkles className="mt-0.5 h-[18px] w-[18px] shrink-0 text-warning" aria-hidden="true" />
                 <span className="flex flex-col gap-2">
                   <strong className="text-sm font-semibold text-ink">
-                    Suggested: {suggestion.name}
+                    Suggested: {suggestion.suggestedName}
                   </strong>
                   <span className="text-[13px] text-ink">
-                    Category: {suggestion.category} · needs your confirmation
+                    Category: {screenCategory(suggestion) ||
+                      (suggestion.suggestedCategory ?? 'not on the fixed list — choose one')}{' '}
+                    · needs your confirmation
                   </span>
                   <Button className="self-start" onClick={useSuggestion}>
                     Review suggestion

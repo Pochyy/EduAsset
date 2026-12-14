@@ -22,5 +22,10 @@ public record PolicyDto(
         @NotNull @Min(1) @Max(20) Integer lowVolumeIssueThreshold,
         @NotNull @DecimalMin("1") @DecimalMax("100") BigDecimal berThresholdPct,
         @NotNull @Min(1) @Max(365) Integer dormantDays,
-        @NotNull @DecimalMin(value = "0", inclusive = false) BigDecimal lotUnitCostCutoff) {
+        @NotNull @DecimalMin(value = "0", inclusive = false) BigDecimal lotUnitCostCutoff,
+        /*
+         * Monthly AI usage cap in pesos (SRS v1.0 FR-4.09, SDD policy settings). Optional on PUT:
+         * left out (null), the current cap is kept, so older clients do not reset it.
+         */
+        @DecimalMin("0") BigDecimal aiMonthlyCap) {
 }
