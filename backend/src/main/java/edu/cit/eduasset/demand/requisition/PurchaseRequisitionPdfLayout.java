@@ -1,7 +1,9 @@
 package edu.cit.eduasset.demand.requisition;
 
 import edu.cit.eduasset.common.pdf.PdfDoc;
+import edu.cit.eduasset.common.time.AppClock;
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,6 +24,12 @@ public class PurchaseRequisitionPdfLayout {
     private static final DateTimeFormatter DRAFTED_ON =
             DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm");
 
+    private final AppClock clock;
+
+    public PurchaseRequisitionPdfLayout(AppClock clock) {
+        this.clock = clock;
+    }
+
     private static final String OFFICE = "Cebu Institute of Technology - University - Property Office";
 
     private static final String CONDITIONS =
@@ -40,7 +48,7 @@ public class PurchaseRequisitionPdfLayout {
         try (PdfDoc doc = PdfDoc.a4("Purchase Requisition " + pr.prNumber())) {
             doc.headerBand(OFFICE, "PURCHASE REQUISITION",
                     pr.prNumber() + "  -  " + pr.requestingUnit()
-                            + "  -  drafted " + DRAFTED_ON.format(pr.createdAt()));
+                            + "  -  drafted " + draftedOn(pr.createdAt()));
 
             doc.heading("Request");
             doc.keyValues(requestFields(pr));
@@ -56,6 +64,11 @@ public class PurchaseRequisitionPdfLayout {
 
             return doc.finish();
         }
+    }
+
+    /** Stored times come back in UTC; the form shows the campus time zone (Asia/Manila by default). */
+    String draftedOn(OffsetDateTime createdAt) {
+        return DRAFTED_ON.format(createdAt.atZoneSameInstant(clock.zone()));
     }
 
     private static List<PdfDoc.Field> requestFields(PurchaseRequisitionDto pr) {
