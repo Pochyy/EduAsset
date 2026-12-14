@@ -795,11 +795,30 @@ class RequisitionIntegrationTest {
         }
 
         @Test
-        @DisplayName("a lab user cannot read the term report")
+        @DisplayName("a lab user cannot read the term report or the term list")
         void labUserCannotReadTermReport() throws Exception {
             mvc.perform(get("/requisitions/term-report")
                             .header("Authorization", "Bearer " + assistantToken))
                     .andExpect(status().isForbidden());
+            mvc.perform(get("/terms").header("Authorization", "Bearer " + assistantToken))
+                    .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("GET /terms lists the terms newest first and marks the current one; an unknown term is 404")
+        void termList() throws Exception {
+            String current = jdbc.queryForObject("SELECT term_id FROM terms WHERE is_current", String.class);
+            mvc.perform(get("/terms").header("Authorization", "Bearer " + custodianToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[?(@.current == true)].termId").value(org.hamcrest.Matchers.contains(current)))
+                    .andExpect(jsonPath("$[0].label").isNotEmpty());
+            mvc.perform(get("/requisitions/term-report?term=" + current)
+                            .header("Authorization", "Bearer " + custodianToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.flagged").value(3));
+            mvc.perform(get("/requisitions/term-report?term=NO-SUCH-TERM")
+                            .header("Authorization", "Bearer " + custodianToken))
+                    .andExpect(status().isNotFound());
         }
     }
 }

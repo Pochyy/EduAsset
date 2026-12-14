@@ -60,7 +60,7 @@ NFR targets are unchanged.
 | FR-1.13 | Abnormal band locks, routes to Custodian, logs a flag | SD 6 | Done: VARIANCE flag via `AuditFlagService` | Done | — | TC-01, TC-02 |
 | FR-1.14 | Custodian approves or rejects (reason required) | SD 6 | Done: `POST /requisitions/{id}/approve`, `/reject` | Done: `FE screens/RequisitionReview.tsx` | — | TC-01, TC-02 |
 | FR-1.15 | No baseline → manual review | SD 6 | Done | Done | — | TC-01, TC-02 |
-| FR-1.16 | Configure variance bands; per-term report of confirmed/rejected flags | CD 5/A2 | Done: `PUT /settings/policy`, `GET /requisitions/term-report` | Partial: bands are editable in `PolicySettingsDialog.tsx` | No screen shows the term report (`term-report` is never called) | TC-01, TC-02 |
+| FR-1.16 | Configure variance bands; per-term report of confirmed/rejected flags | CD 5/A2 | Done: `PUT /settings/policy`, `GET /requisitions/term-report?term=`, `GET /terms` | Done: bands are editable in `PolicySettingsDialog.tsx`; Requisition Review's "Term variance review" shows the server's counts for a chosen term | — | TC-01, TC-02 |
 
 ### Module 2: 1-to-1 turnover
 
@@ -158,11 +158,11 @@ NFR targets are unchanged.
 
 | Status | Count | Requirements |
 |---|---|---|
-| Done | 71 | All of Module 1 except the items below; all of Module 2; FR-3.01–3.04, 3.06–3.25, 3.27–3.29; all of Module 4; NFR-U3, P3, S1, S2, S4, R1–R3, C2 |
-| Partial | 10 | FR-1.08 / NFR-P1 (re-measure p95 after the cache), FR-1.16 (no term-report screen), FR-3.05 (library differs from the matrix), FR-3.26 (endpoint names differ from the SDD), NFR-S3 (no separate app role), NFR-S5 (HTTPS is hosting), NFR-R4 (switch the backup job on), NFR-C1 (form names still open in the SRS), NFR-H1 |
+| Done | 72 | All of Module 1 except the items below; all of Module 2; FR-3.01–3.04, 3.06–3.25, 3.27–3.29; all of Module 4; NFR-U3, P3, S1, S2, S4, R1–R3, C2 |
+| Partial | 9 | FR-1.08 / NFR-P1 (re-measure p95 after the cache), FR-3.05 (library differs from the matrix), FR-3.26 (endpoint names differ from the SDD), NFR-S3 (no separate app role), NFR-S5 (HTTPS is hosting), NFR-R4 (switch the backup job on), NFR-C1 (form names still open in the SRS), NFR-H1 |
 | Not code (studies, load test or hosting) | 5 | NFR-U1, U2, U4, P2, R5 |
 
-**No requirement is missing on the back end any more.** What remains is front-end wiring (term report), hosting (HTTPS, Supabase plan), switching on the backup job, and the studies and load test.
+**No requirement is missing on the back end any more.** What remains is hosting (HTTPS, Supabase plan), switching on the backup job, and the studies and load test.
 
 ## Points to decide before building
 

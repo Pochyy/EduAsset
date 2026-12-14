@@ -232,6 +232,9 @@ that required a Custodian decision. `pending` are those still `LOCKED`, `confirm
 `APPROVED`, `rejected` those `REJECTED`; the three therefore sum to `flagged`. Defaults to the
 current term. `CENTRAL_CUSTODIAN` only.
 
+> **As built.** An unknown `term` is `404`. `GET /terms` (custodian) lists the terms newest first as
+> `{ termId, label, startsOn, weeksInTerm, current }`, for choosing the report's term.
+
 ### `POST /requisitions`
 `LAB_ASSISTANT` / `LAB_MANAGER`.
 

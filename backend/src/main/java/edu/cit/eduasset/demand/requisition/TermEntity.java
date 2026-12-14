@@ -38,6 +38,8 @@ public class TermEntity {
     public String getTermId() { return termId; }
     public String getLabel() { return label; }
     public int getWeeksInTerm() { return weeksInTerm; }
+    public LocalDate getStartsOn() { return startsOn; }
+    public boolean isCurrent() { return current; }
 
     /**
      * Whole weeks completed since the term began, capped at the term's length — week 17 of a

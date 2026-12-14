@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ClipboardList, SlidersHorizontal } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
 import { useToast } from '../context/ToastContext'
-import { errorMessage, post } from '../lib/api'
+import { errorMessage, get, post } from '../lib/api'
 import {
   formatShortDate,
   formatVariance,
@@ -18,10 +18,25 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Dialog } from '../components/ui/Dialog'
 import { EmptyState } from '../components/ui/EmptyState'
-import { Textarea } from '../components/ui/Field'
+import { Field, Select, Textarea } from '../components/ui/Field'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Table, TableWrap, TBody, TD, TH, THead, TR } from '../components/ui/Table'
 import { Tabs } from '../components/ui/Tabs'
+
+/** GET /terms. */
+interface Term {
+  termId: string
+  label: string
+  current: boolean
+}
+
+/** GET /requisitions/term-report?term= (FR-1.16). */
+interface TermReport {
+  flagged: number
+  confirmed: number
+  rejected: number
+  pending: number
+}
 
 type QueueTab = 'locked' | 'justified' | 'auto' | 'decided'
 type Decision = 'approve' | 'reject'
@@ -123,15 +138,40 @@ export function RequisitionReview() {
     {} as Record<QueueTab, number>,
   )
 
-  const flagged = data.requisitions.filter(
-    (requisition) => requisition.band === 'ABNORMAL' || requisition.band === 'NO_BASELINE',
-  )
-  const termReport = {
-    flagged: flagged.length,
-    confirmed: flagged.filter((requisition) => requisition.status === 'APPROVED').length,
-    rejected: flagged.filter((requisition) => requisition.status === 'REJECTED').length,
-    pending: flagged.filter((requisition) => requisition.status === 'LOCKED').length,
-  }
+  // FR-1.16: the server counts the chosen term's flagged requisitions and their decisions.
+  const [terms, setTerms] = useState<Term[]>([])
+  const [termId, setTermId] = useState('')
+  const [termReport, setTermReport] = useState<TermReport | null>(null)
+  const [termError, setTermError] = useState('')
+  const [reportVersion, setReportVersion] = useState(0)
+
+  useEffect(() => {
+    get<Term[]>('/terms')
+      .then((list) => {
+        setTerms(list)
+        setTermId((chosen) => chosen || (list.find((term) => term.current) ?? list[0])?.termId || '')
+      })
+      .catch((error: unknown) => setTermError(errorMessage(error)))
+  }, [])
+
+  useEffect(() => {
+    if (!termId) return
+    let live = true
+    get<TermReport>(`/requisitions/term-report?term=${encodeURIComponent(termId)}`)
+      .then((report) => {
+        if (!live) return
+        setTermReport(report)
+        setTermError('')
+      })
+      .catch((error: unknown) => {
+        if (live) setTermError(errorMessage(error))
+      })
+    return () => {
+      live = false
+    }
+  }, [termId, reportVersion])
+
+  const chosenTerm = terms.find((term) => term.termId === termId)
 
   const reviewing = data.requisitions.find(
     (requisition) => requisition.requisitionId === reviewingId,
@@ -167,6 +207,7 @@ export function RequisitionReview() {
       setSaving(false)
     }
     await reload()
+    setReportVersion((version) => version + 1)
     setReviewingId(null)
     showToast(
       'success',
@@ -295,31 +336,48 @@ export function RequisitionReview() {
               Term variance review
             </h2>
             <p className="text-[13px] text-muted">
-              Flagged requisitions this term and the Custodian decisions recorded against them.
+              Flagged requisitions in {chosenTerm ? chosenTerm.label : 'the term'} and the Custodian
+              decisions recorded against them.
             </p>
           </div>
-          <span className="text-xs text-muted">
-            Week {data.term.weeksElapsed} of {data.term.weeksInTerm}
-          </span>
+          {terms.length > 0 ? (
+            <Field label="Term" htmlFor="term-report-term" className="min-w-[220px]">
+              <Select id="term-report-term" value={termId} onChange={(event) => setTermId(event.target.value)}>
+                {terms.map((term) => (
+                  <option key={term.termId} value={term.termId}>
+                    {term.label}
+                    {term.current ? ` · current (week ${data.term.weeksElapsed} of ${data.term.weeksInTerm})` : ''}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
         </div>
+        {termError ? (
+          <p role="alert" className="text-[13px] text-danger">
+            Could not load the term report: {termError}
+          </p>
+        ) : null}
         <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
-            { label: 'Flagged', value: termReport.flagged },
-            { label: 'Confirmed (approved)', value: termReport.confirmed },
-            { label: 'Rejected', value: termReport.rejected },
-            { label: 'Pending', value: termReport.pending },
+            { label: 'Flagged', value: termReport?.flagged },
+            { label: 'Confirmed (approved)', value: termReport?.confirmed },
+            { label: 'Rejected', value: termReport?.rejected },
+            { label: 'Pending', value: termReport?.pending },
           ].map((item) => (
             <div key={item.label} className="rounded-control border border-line bg-paper p-3">
               <dt className="text-xs font-medium text-muted">{item.label}</dt>
               <dd className="m-0 mt-1 text-xl font-semibold tabular-nums text-ink">
-                {item.value}
+                {item.value ?? '—'}
               </dd>
             </div>
           ))}
         </dl>
         <p className="text-xs leading-relaxed text-muted">
-          Confirmed means the Custodian approved a flagged request after review. This report is
-          derived from the live queue; no separate tally is stored.
+          Flagged means the band locked the request for review (ABNORMAL or no baseline).
+          Confirmed means the Custodian approved it after review; pending ones still wait in the
+          locked queue. Counted by the server from the term's requisitions; no separate tally is
+          stored.
         </p>
       </Card>
 
