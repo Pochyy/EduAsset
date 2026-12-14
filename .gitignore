@@ -22,3 +22,6 @@ dist/
 # Local secrets (never commit)
 env
 .env
+
+# TypeScript build cache
+*.tsbuildinfo
