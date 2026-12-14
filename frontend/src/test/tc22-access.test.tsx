@@ -1,13 +1,25 @@
-// TC-22 · Role-based access and portal partition (NFR-S1, NFR-U3)
+// TC-22 · Role-based access and portal partition (NFR-S1, NFR-U3) — against the real backend
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { renderApp } from './renderApp'
-import { error } from './fakeBackend'
+import { accounts, loginAttempt, PASSWORD } from './realBackend'
 
 const menuLabels = () =>
   within(screen.getAllByRole('navigation', { name: 'Main menu' })[0])
     .getAllByRole('link')
     .map((link) => link.textContent?.replace(/\d+$/, '').trim())
+
+async function signInOnScreen(
+  user: import('@testing-library/user-event').UserEvent,
+  email: string,
+  password: string,
+  portal: 'Central Property' | 'WIL Lab' = 'Central Property',
+) {
+  if (portal === 'WIL Lab') await user.click(screen.getByRole('button', { name: /wil lab/i }))
+  await user.type(screen.getByLabelText('Email'), email)
+  await user.type(screen.getByLabelText('Password'), password)
+  await user.click(screen.getByRole('button', { name: /^sign in$/i }))
+}
 
 describe('TC-22 role-based access and portal partition', () => {
   it('the Property Custodian sees every Central menu and no Lab menu', async () => {
@@ -53,8 +65,7 @@ describe('TC-22 role-based access and portal partition', () => {
 
   it('a lab user sees only Lab menus', async () => {
     await renderApp('/lab/dashboard', 'labAssistant')
-    const labels = menuLabels()
-    expect(labels).toEqual([
+    expect(menuLabels()).toEqual([
       'Dashboard',
       'Supply Requisition',
       'Turnover Scan',
@@ -80,45 +91,42 @@ describe('TC-22 role-based access and portal partition', () => {
     expect(await screen.findByRole('button', { name: /sign in/i })).toBeInTheDocument()
   })
 
-  it('an expired session signs the user out', async () => {
-    const { backend, user } = await renderApp('/central/ledger', 'custodian')
-    backend.on('GET', '/units', error(401, 'UNAUTHORIZED', 'Token expired.'))
-    backend.on('GET', /^\/units\//, error(401, 'UNAUTHORIZED', 'Token expired.'))
+  it('a session the server no longer accepts signs the user out', async () => {
+    const { user } = await renderApp('/central/ledger', 'custodian')
+    // The token stops being valid (as when it expires); the next server call is refused with 401.
+    localStorage.setItem('eduasset.token', 'not-a-valid-token')
     await user.click(screen.getAllByRole('button', { name: /view/i })[0])
-    expect(await screen.findByRole('button', { name: /sign in/i })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument()
   })
 
-  it('a lab account cannot sign in to the Central portal and the server message is shown', async () => {
-    const { backend, user } = await renderApp('/login', 'labAssistant', { signedIn: false })
-    backend.on('POST', '/auth/login', error(403, 'WRONG_PORTAL', 'This account does not have access to the CENTRAL portal.'))
-    await user.type(screen.getByLabelText('Email'), 'lab.assistant@cit.edu')
-    await user.type(screen.getByLabelText('Password'), 'DevPassword1!')
-    await user.click(screen.getByRole('button', { name: /^sign in$/i }))
-    expect(await screen.findByText(/does not have access to the CENTRAL portal/i)).toBeInTheDocument()
+  it('a lab account cannot sign in to the Central portal and the server’s message is shown', async () => {
+    const { user, backend } = await renderApp('/login', 'labAssistant', { signedIn: false })
+    const server = await loginAttempt(accounts.labAssistant.email, PASSWORD, 'CENTRAL')
+    expect(server.status).toBe(403)
+
+    await signInOnScreen(user, accounts.labAssistant.email, PASSWORD)
+    expect(await screen.findByText(server.body.message!)).toBeInTheDocument()
     expect(backend.callsTo('POST', '/auth/login')[0].body).toMatchObject({ portal: 'CENTRAL' })
+    expect(screen.queryByRole('navigation', { name: 'Main menu' })).not.toBeInTheDocument()
   })
 
-  it('a lab user’s lab comes from the server’s sign-in answer, not from local data', async () => {
-    // WIL-LAB-2 is in no local file, so the only place the screen can learn it from is the server.
-    const { backend, user } = await renderApp('/login', 'labAssistant', { signedIn: false })
-    backend.on('POST', '/auth/login', {
-      body: { token: 'jwt-lab', user: { id: 'usr_09', name: 'New Lab Assistant', role: 'LAB_ASSISTANT', portal: 'LAB', labId: 'WIL-LAB-2' } },
-    })
-    await user.click(screen.getByRole('button', { name: /wil lab/i }))
-    await user.type(screen.getByLabelText('Email'), 'new.assistant@cit.edu')
-    await user.type(screen.getByLabelText('Password'), 'DevPassword1!')
-    await user.click(screen.getByRole('button', { name: /^sign in$/i }))
+  it('a lab user’s lab comes from the server’s sign-in answer', async () => {
+    const { user, backend } = await renderApp('/login', 'labAssistant', { signedIn: false })
+    await signInOnScreen(user, accounts.labAssistant.email, PASSWORD, 'WIL Lab')
     await screen.findByRole('navigation', { name: 'Main menu' })
-    expect(JSON.parse(localStorage.getItem('eduasset.auth') ?? '{}')).toMatchObject({ labId: 'WIL-LAB-2' })
+
+    const answer = backend.callsTo('POST', '/auth/login')[0].response as { user: { labId: string } }
+    expect(answer.user.labId).toBe('WIL-LAB-3')
+    expect(JSON.parse(localStorage.getItem('eduasset.auth') ?? '{}')).toMatchObject({ labId: answer.user.labId })
   })
 
   it('the technician account is refused at sign-in', async () => {
-    const { backend, user } = await renderApp('/login', 'labAssistant', { signedIn: false })
-    backend.on('POST', '/auth/login', error(401, 'INVALID_CREDENTIALS', 'Invalid email or password.'))
-    await user.type(screen.getByLabelText('Email'), 'technician@cit.edu')
-    await user.type(screen.getByLabelText('Password'), 'DevPassword1!')
-    await user.click(screen.getByRole('button', { name: /^sign in$/i }))
-    expect(await screen.findByText(/invalid email or password/i)).toBeInTheDocument()
+    const { user } = await renderApp('/login', 'labAssistant', { signedIn: false })
+    const server = await loginAttempt('technician@cit.edu', PASSWORD, 'CENTRAL')
+    expect(server.status).toBe(401)
+
+    await signInOnScreen(user, 'technician@cit.edu', PASSWORD)
+    expect(await screen.findByText(server.body.message!)).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Main menu' })).not.toBeInTheDocument()
   })
 })

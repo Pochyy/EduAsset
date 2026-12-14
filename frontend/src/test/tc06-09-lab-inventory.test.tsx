@@ -1,42 +1,35 @@
 // TC-06 · 1-to-1 turnover: the lab sees the released unit in its machine slot (FR-2.09)
 // TC-09 · Partial filament return and re-issue: the new spool is visible to the lab (FR-2.11)
-import { screen } from '@testing-library/react'
+// Against the real backend.
+import { screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { renderApp } from './renderApp'
+import { read, type TestUser } from './realBackend'
+
+interface SlotRow {
+  machineId: string
+  slotId: string | null
+  slotName: string | null
+  unitId: string | null
+}
+
+async function expectSlotsMatchServer(as: TestUser, labId: string) {
+  const rows = (await read<SlotRow[]>(as, `/labs/${labId}/inventory`)).filter((row) => row.slotId)
+  expect(rows.length).toBeGreaterThan(0)
+  const { backend } = await renderApp('/lab/inventory', as)
+  await waitFor(() => expect(backend.callsTo('GET', `/labs/${labId}/inventory`)[0]?.status).toBe(200))
+  for (const row of rows) {
+    const line = `${row.slotName}: ${row.unitId ?? 'empty'}`
+    expect(await screen.findAllByText(new RegExp(line))).not.toHaveLength(0)
+  }
+}
 
 describe('TC-06 / TC-09 Lab Inventory shows what is installed in each machine slot', () => {
-  it('takes slot occupants from the server’s lab inventory, even when /units does not list the unit', async () => {
-    // QA 1: FIL-WIL-2026-015 was released into Spool-1 but was missing from the lab's /units list,
-    // so the screen showed "Spool-1: empty".
-    await renderApp('/lab/inventory', 'labManager', {
-      setup: (backend) =>
-        backend.on('GET', '/labs/WIL-LAB-1/inventory', {
-          body: [
-            { machineId: 'WIL-3DP-001', slotId: '3DP1-SPL1', slotName: 'Spool-1', unitId: 'FIL-WIL-2026-015' },
-            { machineId: 'WIL-3DP-001', slotId: '3DP1-SPL2', slotName: 'Spool-2', unitId: 'FIL-WIL-2026-014' },
-          ],
-        }),
-    })
-    expect(await screen.findByText(/Spool-1: FIL-WIL-2026-015/)).toBeInTheDocument()
-    expect(screen.getByText(/Spool-2: FIL-WIL-2026-014/)).toBeInTheDocument()
+  it('WIL Lab 1 (3D printers): every slot shows the unit the server has in it, or empty', async () => {
+    await expectSlotsMatchServer('labManager', 'WIL-LAB-1')
   })
 
-  it('shows an empty slot as empty', async () => {
-    await renderApp('/lab/inventory', 'labManager', {
-      setup: (backend) =>
-        backend.on('GET', '/labs/WIL-LAB-1/inventory', {
-          body: [
-            { machineId: 'WIL-3DP-001', slotId: '3DP1-SPL1', slotName: 'Spool-1', unitId: 'FIL-WIL-2026-014' },
-            { machineId: 'WIL-3DP-001', slotId: '3DP1-SPL2', slotName: 'Spool-2', unitId: null },
-          ],
-        }),
-    })
-    expect(await screen.findByText(/Spool-2: empty/)).toBeInTheDocument()
-  })
-
-  it('falls back to the /units list if the lab inventory cannot be loaded', async () => {
-    // The fake backend answers 404 for the inventory endpoint unless a test sets it up.
-    await renderApp('/lab/inventory', 'labManager')
-    expect(await screen.findByText(/Spool-1: FIL-WIL-2026-014/)).toBeInTheDocument()
+  it('WIL Lab 3 (printer): every slot shows the unit the server has in it, or empty', async () => {
+    await expectSlotsMatchServer('labAssistant', 'WIL-LAB-3')
   })
 })

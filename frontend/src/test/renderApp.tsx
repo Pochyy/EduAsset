@@ -6,20 +6,20 @@ import App from '../App'
 import { AppDataProvider } from '../context/AppDataContext'
 import { AuthProvider } from '../context/AuthContext'
 import { ToastProvider } from '../context/ToastContext'
-import { fakeBackend, type TestUser } from './fakeBackend'
+import { recordCalls, storeSession, type TestUser } from './realBackend'
 
-/** Signs in as `as`, opens `route`, and waits until the live data has loaded. */
+/**
+ * Opens `route` against the real backend. With `as` and `signedIn`, it first signs in for real as
+ * that seed account, then waits until the screens have loaded their live data.
+ */
 export async function renderApp(
   route: string,
   as: TestUser | null = 'custodian',
-  {
-    signedIn = true,
-    setup,
-  }: { signedIn?: boolean; setup?: (backend: ReturnType<typeof fakeBackend>) => void } = {},
+  { signedIn = true, unreachable = false }: { signedIn?: boolean; unreachable?: boolean } = {},
 ) {
-  const backend = as ? fakeBackend(as) : null
-  if (backend && setup) setup(backend)
-  if (!signedIn) localStorage.clear()
+  localStorage.clear()
+  if (as && signedIn) await storeSession(as)
+  const backend = recordCalls({ unreachable })
   const user = userEvent.setup()
   const view = render(
     <MemoryRouter initialEntries={[route]}>
@@ -32,9 +32,11 @@ export async function renderApp(
       </AuthProvider>
     </MemoryRouter>,
   )
-  if (backend && signedIn) {
+  if (as && signedIn && !unreachable) {
     await waitFor(() => expect(backend.callsTo('GET', '/units').length).toBeGreaterThan(0))
-    await waitFor(() => expect(screen.queryByText(/loading live data/i)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText(/loading live data/i)).not.toBeInTheDocument(), {
+      timeout: 60_000,
+    })
   }
-  return { ...view, user, backend: backend! }
+  return { ...view, user, backend }
 }

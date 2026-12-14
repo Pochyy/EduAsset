@@ -1,9 +1,12 @@
 // TC-10 · Unit identity, QR labels and lot records (FR-3.01–3.06, FR-3.28)
 // TC-11 · Status state machine and delivery-linked entry (FR-3.07–3.09)
+// Against the real backend. Receive Items, lots and the status control still save in the browser
+// only (no server endpoint yet, GAP-REPORT G1–G3); the units they work on come from the server.
 import { screen, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { renderApp } from './renderApp'
+import { readAll, type UnitRow } from './realBackend'
 
 async function openUnit(user: UserEvent, assetId: string) {
   const search = screen.getByLabelText(/search asset id or item/i)
@@ -29,6 +32,14 @@ async function receiveManually(
   await user.click(screen.getByRole('button', { name: /confirm & save/i }))
 }
 
+/** A unit currently in `status` on the server, or fail with a clear reason. */
+async function unitIn(status: string, filter: (unit: UnitRow) => boolean = () => true) {
+  const units = await readAll<UnitRow>('custodian', '/units')
+  const unit = units.find((entry) => entry.inventoryStatus === status && filter(entry))
+  if (!unit) throw new Error(`No unit is ${status} in the database, so this rule cannot be checked.`)
+  return unit
+}
+
 describe('TC-10 unit identity, QR labels and lot records', () => {
   it('receiving 5 keyboards from DR-118 creates 5 IN_STOCK units, each with its own asset ID and QR label', async () => {
     const { user } = await renderApp('/central/receive')
@@ -37,17 +48,19 @@ describe('TC-10 unit identity, QR labels and lot records', () => {
     expect(await screen.findByText('5 unit records ready.')).toBeInTheDocument()
     const labels = document.querySelectorAll('.ea-qr-label')
     expect(labels).toHaveLength(5)
-    const ids = [...labels].map((label) => label.querySelector('strong')!.textContent)
+    const ids = [...labels].map((label) => label.querySelector('strong')!.textContent!)
     expect(new Set(ids).size).toBe(5)
     ids.forEach((id) => expect(id).toMatch(/^KB-\d{4}$/))
+    // The new IDs continue after the keyboards the server already has.
+    const existing = new Set((await readAll<UnitRow>('custodian', '/units')).map((unit) => unit.assetId))
+    ids.forEach((id) => expect(existing.has(id)).toBe(false))
     labels.forEach((label) => {
       expect(label.querySelector('svg, canvas, img')).not.toBeNull()
       expect(label).toHaveTextContent('IN_STOCK · DR-118')
     })
 
-    // The new units are in the Master Ledger as IN_STOCK and linked to DR-118.
     await user.click(screen.getByRole('link', { name: /master ledger/i }))
-    const panel = await openUnit(user, ids[0]!)
+    const panel = await openUnit(user, ids[0])
     expect(within(panel).getByText('DR-118')).toBeInTheDocument()
     expect(within(panel).getByText(/^in[ _]stock$/i, { selector: 'dd' })).toBeInTheDocument()
   })
@@ -68,46 +81,50 @@ describe('TC-10 unit identity, QR labels and lot records', () => {
     expect(screen.queryByText(/upload one item type/i)).not.toBeInTheDocument()
   })
 
-  it('issuing 3 from a lot of 10 leaves 7, and issuing 8 more is refused', async () => {
+  it('issuing 3 from a lot leaves 3 fewer, and issuing more than is left is refused', async () => {
     const { user } = await renderApp('/lab/inventory', 'labAssistant')
     await user.click(screen.getByRole('tab', { name: /lots/i }))
-    const row = screen.getByText('LOT-THRM-2026-001').closest('tr')!
-    expect(row).toHaveTextContent('10')
+    const lotRow = () => screen.getByText('LOT-THRM-2026-001').closest('tr')!
+    const onHand = () => Number(lotRow().textContent!.match(/(\d+) \S+ on hand/)![1])
+    const before = onHand()
+    expect(before).toBeGreaterThanOrEqual(3)
 
-    await user.click(within(row).getByRole('button', { name: 'Issue' }))
+    await user.click(within(lotRow()).getByRole('button', { name: 'Issue' }))
     let dialog = await screen.findByRole('dialog')
     const qty = within(dialog).getByLabelText(/quantity to issue/i)
     await user.clear(qty)
     await user.type(qty, '3')
     await user.click(within(dialog).getByRole('button', { name: /issue quantity/i }))
-    expect(screen.getByText('LOT-THRM-2026-001').closest('tr')).toHaveTextContent('7')
+    expect(onHand()).toBe(before - 3)
 
-    await user.click(within(screen.getByText('LOT-THRM-2026-001').closest('tr')!).getByRole('button', { name: 'Issue' }))
+    await user.click(within(lotRow()).getByRole('button', { name: 'Issue' }))
     dialog = await screen.findByRole('dialog')
     const qty2 = within(dialog).getByLabelText(/quantity to issue/i)
     await user.clear(qty2)
-    await user.type(qty2, '8')
+    await user.type(qty2, String(before - 3 + 1))
     await user.click(within(dialog).getByRole('button', { name: /issue quantity/i }))
-    expect(within(dialog).getByText(/whole number from 1 to 7/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(new RegExp(`whole number from 1 to ${before - 3}`, 'i'))).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-    expect(screen.getByText('LOT-THRM-2026-001').closest('tr')).toHaveTextContent('7')
+    expect(onHand()).toBe(before - 3)
   })
 
-  it('reprinting a QR label records the reprint and prints the asset ID under the code; the code holds no status', async () => {
+  it('reprinting a QR label is recorded by the server and prints the asset ID under the code; the code holds no status', async () => {
+    const unit = await unitIn('IN_STOCK')
     const { user, backend } = await renderApp('/central/ledger')
-    backend.on('POST', '/units/KB-0153/reprint-qr', { body: { assetId: 'KB-0153', qrPayload: '/items/KB-0153' } })
     const print = vi.spyOn(window, 'print').mockImplementation(() => {})
 
-    const panel = await openUnit(user, 'KB-0153')
+    const panel = await openUnit(user, unit.assetId)
     const label = panel.querySelector('.ea-single-label')!
     expect(label.querySelector('svg, canvas, img')).not.toBeNull()
-    expect(label).toHaveTextContent('KB-0153')
-    expect(label).toHaveTextContent('QR payload: /items/KB-0153')
+    expect(label).toHaveTextContent(unit.assetId)
+    expect(label).toHaveTextContent(`QR payload: /items/${unit.assetId}`)
     expect(label.textContent).not.toMatch(/IN_STOCK|IN_USE/)
 
     await user.click(within(panel).getByRole('button', { name: /reprint qr label/i }))
-    expect(backend.callsTo('POST', '/units/KB-0153/reprint-qr')).toHaveLength(1)
-    expect(print).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+    const [reprint] = backend.callsTo('POST', `/units/${unit.assetId}/reprint-qr`)
+    expect(reprint.status).toBe(200)
+    expect(reprint.response).toMatchObject({ assetId: unit.assetId })
   })
 })
 
@@ -120,15 +137,16 @@ describe('TC-11 status state machine and delivery-linked entry', () => {
   }
 
   it('RETURNED_EMPTY → IN_USE is refused', async () => {
+    const unit = await unitIn('RETURNED_EMPTY')
     const { user } = await renderApp('/central/ledger')
-    const panel = await tryStatus(user, 'TNR-WIL-2026-001', 'IN_USE')
+    const panel = await tryStatus(user, unit.assetId, 'IN_USE')
     expect(within(panel).getByRole('alert')).toHaveTextContent('cannot go from RETURNED_EMPTY to IN_USE')
   })
 
   it('RETIRED → IN_USE is refused', async () => {
+    const unit = await unitIn('RETIRED')
     const { user } = await renderApp('/central/ledger')
-    const panel = await openUnit(user, 'KB-0007')
-    // A retired (and condemned) unit offers no allowed change at all.
+    const panel = await openUnit(user, unit.assetId)
     expect(within(panel).getByText(/is final; no further status changes/i)).toBeInTheDocument()
     await user.selectOptions(within(panel).getByLabelText(/change inventory status/i), 'IN_USE')
     await user.click(within(panel).getByRole('button', { name: /change status/i }))
@@ -136,22 +154,26 @@ describe('TC-11 status state machine and delivery-linked entry', () => {
   })
 
   it('IN_STOCK → RETIRED is refused (backend rule: a unit is put in use before it is retired)', async () => {
+    const unit = await unitIn('IN_STOCK')
     const { user } = await renderApp('/central/ledger')
-    const panel = await tryStatus(user, 'KB-0150', 'RETIRED')
+    const panel = await tryStatus(user, unit.assetId, 'RETIRED')
     expect(within(panel).getByRole('alert')).toHaveTextContent('cannot go from IN_STOCK to RETIRED')
   })
 
   it('an allowed change (IN_STOCK → IN_USE) is accepted and written to the history', async () => {
+    // Durable units only: a consumable needs a machine slot to be put in use.
+    const unit = await unitIn('IN_STOCK', (entry) => entry.healthState === 'OPERATIONAL')
     const { user } = await renderApp('/central/ledger')
-    const panel = await tryStatus(user, 'KB-0150', 'IN_USE')
+    const panel = await tryStatus(user, unit.assetId, 'IN_USE')
     expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
     expect(within(panel).getByText('Status changed IN_STOCK → IN_USE')).toBeInTheDocument()
     expect(within(panel).getByText(/^in[ _]use$/i, { selector: 'dd' })).toBeInTheDocument()
   })
 
-  it('every unit in the ledger shows the delivery record it came from', async () => {
+  it('every unit shows the delivery record the server holds for it', async () => {
+    const unit = (await readAll<UnitRow>('custodian', '/units')).find((entry) => entry.deliveryRecordId)!
     const { user } = await renderApp('/central/ledger')
-    const panel = await openUnit(user, 'KB-0099')
-    expect(within(panel).getByText('Delivery record').nextElementSibling?.textContent).toMatch(/^(DR|PO)-/)
+    const panel = await openUnit(user, unit.assetId)
+    expect(within(panel).getByText('Delivery record').nextElementSibling).toHaveTextContent(unit.deliveryRecordId!)
   })
 })
