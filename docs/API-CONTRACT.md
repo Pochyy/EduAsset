@@ -394,6 +394,14 @@ Returns the pre-filled CIT Property Office condemnation/disposal form with prope
 description, serial (if any), location/custodian, replacement value, BER %, maintenance expense
 ledger and decision status.
 
+> **As built (SDD v1.0).** `GET /lots?itemId=` returns each lot with `itemName` and `unit`, newest first
+> (custodian and lab users). Issuing uses the SDD's `POST /issuances` rather than `/lots/{lotId}/issue`:
+> `{ "lotId": "LOT-A4-2026-001", "quantity": 5 }` draws from a lot (1 to `qtyOnHand`, otherwise `400` on
+> `quantity`; an empty lot is `409`), or `{ "assetId": "LAMINA-0001" }` issues a per-unit consumable that
+> is not 1-to-1 by its QR code (`IN_STOCK → IN_USE` in the lab; a 1-to-1 item or a durable is `409`).
+> Either way an issuance row (`LOT_ISSUE` / `UNIT_ISSUE`) is recorded for the forecast (FR-1.02). A lab user
+> issues into their own lab (naming another is `403`); the custodian must give `labId`. `201`.
+
 ### `GET /lots?itemId=`
 Returns lot records for low-value non-returned consumables below the policy cut-off:
 `lotId`, `itemId`, `deliveryRecordId`, `qtyReceived`, `qtyOnHand`, `location`, `receivedAt`.

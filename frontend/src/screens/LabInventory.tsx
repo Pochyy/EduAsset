@@ -99,6 +99,7 @@ export function LabInventory() {
   const [issuingLotId, setIssuingLotId] = useState<string | null>(null)
   const [issueQty, setIssueQty] = useState('1')
   const [issueTried, setIssueTried] = useState(false)
+  const [issueSaving, setIssueSaving] = useState(false)
 
   const machineRows: InventoryRow[] = machineUnits(data.units).map((unit) => {
       const status = healthStatus(unit.healthState)
@@ -140,9 +141,9 @@ export function LabInventory() {
     const item = data.items.find((entry) => entry.itemId === lot.itemId)
     return {
       id: lot.lotId,
-      item: item?.name ?? lot.itemId,
+      item: lot.itemName ?? item?.name ?? lot.itemId,
       location: shortLocation(lot.location),
-      extra: `${lot.qtyOnHand} ${item?.unit ?? 'units'} on hand`,
+      extra: `${lot.qtyOnHand} ${lot.unit ?? item?.unit ?? 'units'} on hand`,
       status: 'LOT',
       tone: 'neutral',
       lotId: lot.lotId,
@@ -195,34 +196,28 @@ export function LabInventory() {
     setIssueTried(false)
   }
 
-  function issueLot() {
+  /** Issues from the lot through POST /issuances (FR-1.02, FR-3.28): the server reduces the lot
+   *  and records the consumption the forecast counts. */
+  async function issueLot() {
     if (!issuingLot) return
     setIssueTried(true)
     if (!issueValid) return
 
-    dispatch({
-      type: 'lot/issue',
-      lotId: issuingLot.lotId,
-      quantity: issueNumber,
-    })
-    dispatch({
-      type: 'audit/log',
-      entry: {
-        id: crypto.randomUUID(),
-        at: new Date().toISOString(),
-        actor: user?.name ?? 'Lab user',
-        actorId: user?.id ?? 'demo-user',
-        account: user?.email ?? 'demo@eduasset.local',
-        action: 'LOT_ISSUED',
-        entityType: 'LOT',
-        entityId: issuingLot.lotId,
-        detail: `${issueNumber} ${issuingLot.itemId} issued from ${issuingLot.lotId}; no per-unit QR created.`,
-      },
-    })
+    const lot = issuingLot
+    setIssueSaving(true)
+    try {
+      await post('/issuances', { lotId: lot.lotId, quantity: issueNumber })
+    } catch (error) {
+      showToast('error', 'Not issued', errorMessage(error))
+      return
+    } finally {
+      setIssueSaving(false)
+    }
+    await reload()
     showToast(
       'success',
       `${issueNumber} issued`,
-      `${issuingLot.lotId} quantity reduced; the lot is issued without a per-unit QR code.`,
+      `${lot.lotId} reduced by ${issueNumber} and recorded as use for your lab; no per-unit QR code.`,
     )
     setIssuingLotId(null)
     setIssueQty('1')
@@ -410,7 +405,9 @@ export function LabInventory() {
             <Button variant="secondary" onClick={() => setIssuingLotId(null)}>
               Cancel
             </Button>
-            <Button onClick={issueLot}>Issue quantity</Button>
+            <Button onClick={() => void issueLot()} disabled={issueSaving}>
+              {issueSaving ? 'Issuing…' : 'Issue quantity'}
+            </Button>
           </>
         }
       >

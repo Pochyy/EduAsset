@@ -155,6 +155,9 @@ export interface SeedLot {
   qtyOnHand: number
   location: string
   receivedAt: string
+  /** From GET /lots; a lot for an item added at intake is not in the seed item list. */
+  itemName?: string
+  unit?: string
 }
 
 export type CondemnationStatus = 'RECOMMENDED' | 'APPROVED' | 'OVERRIDDEN'

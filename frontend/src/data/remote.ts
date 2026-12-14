@@ -8,6 +8,7 @@ import type {
   AuthUser,
   PolicySettings,
   SeedAuditFlag,
+  SeedLot,
   SeedRequisition,
   SeedTurnover,
   SeedUnit,
@@ -192,6 +193,8 @@ export interface RemoteSnapshot {
   turnovers?: SeedTurnover[]
   workOrders?: SeedWorkOrder[]
   auditFlags?: SeedAuditFlag[]
+  /** GET /lots: lots sit in central storage; lab users issue from them (FR-3.28). */
+  lots?: SeedLot[]
   policy?: PolicySettings
   forecast?: ForecastDto[]
 }
@@ -203,7 +206,7 @@ export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
   const isLab = role === 'LAB_ASSISTANT' || role === 'LAB_MANAGER'
   const canSeeOps = isCustodian || isLab
 
-  const [units, requisitions, turnovers, workOrders, auditFlags, policy, forecast] =
+  const [units, requisitions, turnovers, workOrders, auditFlags, policy, forecast, lots] =
     await Promise.all([
       getAllPages<UnitDto>('/units'),
       canSeeOps ? getAllPages<RequisitionDto>('/requisitions') : undefined,
@@ -214,6 +217,7 @@ export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
         ? get<Record<keyof PolicySettings, number>>('/settings/policy')
         : undefined,
       isCustodian ? get<ForecastDto[]>('/reorder-alerts') : undefined,
+      canSeeOps ? get<SeedLot[]>('/lots') : undefined,
     ])
 
   return {
@@ -224,5 +228,6 @@ export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
     auditFlags: auditFlags,
     policy: policy ? toPolicy(policy) : undefined,
     forecast,
+    lots,
   }
 }

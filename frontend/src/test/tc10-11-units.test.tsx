@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import type { UserEvent } from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { renderApp } from './renderApp'
-import { readAll, type UnitRow } from './realBackend'
+import { read, readAll, type UnitRow } from './realBackend'
 
 async function openUnit(user: UserEvent, assetId: string) {
   const search = screen.getByLabelText(/search asset id or item/i)
@@ -90,31 +90,44 @@ describe('TC-10 unit identity, QR labels and lot records', () => {
     expect(screen.queryByText(/upload one item type/i)).not.toBeInTheDocument()
   })
 
-  it('issuing 3 from a lot leaves 3 fewer, and issuing more than is left is refused', async () => {
-    const { user } = await renderApp('/lab/inventory', 'labAssistant')
-    await user.click(screen.getByRole('tab', { name: /lots/i }))
-    const lotRow = () => screen.getByText('LOT-THRM-2026-001').closest('tr')!
+  /** A lot with stock on the server, as the Lots tab shows it. */
+  async function openLots() {
+    const lots = await read<Array<{ lotId: string; qtyOnHand: number }>>('labAssistant', '/lots')
+    const lot = lots.find((entry) => entry.qtyOnHand >= 1)
+    if (!lot) throw new Error('No lot has stock left to issue from.')
+    const rendered = await renderApp('/lab/inventory', 'labAssistant')
+    await rendered.user.click(screen.getByRole('tab', { name: /lots/i }))
+    const lotRow = () => screen.getByText(lot.lotId).closest('tr')!
     const onHand = () => Number(lotRow().textContent!.match(/(\d+) \S+ on hand/)![1])
-    const before = onHand()
-    expect(before).toBeGreaterThanOrEqual(3)
+    return { ...rendered, lot, lotRow, onHand }
+  }
 
+  async function tryIssue(user: UserEvent, lotRow: () => HTMLElement, quantity: number) {
     await user.click(within(lotRow()).getByRole('button', { name: 'Issue' }))
-    let dialog = await screen.findByRole('dialog')
+    const dialog = await screen.findByRole('dialog')
     const qty = within(dialog).getByLabelText(/quantity to issue/i)
     await user.clear(qty)
-    await user.type(qty, '3')
+    await user.type(qty, String(quantity))
     await user.click(within(dialog).getByRole('button', { name: /issue quantity/i }))
-    expect(onHand()).toBe(before - 3)
+    return dialog
+  }
 
-    await user.click(within(lotRow()).getByRole('button', { name: 'Issue' }))
-    dialog = await screen.findByRole('dialog')
-    const qty2 = within(dialog).getByLabelText(/quantity to issue/i)
-    await user.clear(qty2)
-    await user.type(qty2, String(before - 3 + 1))
-    await user.click(within(dialog).getByRole('button', { name: /issue quantity/i }))
-    expect(within(dialog).getByText(new RegExp(`whole number from 1 to ${before - 3}`, 'i'))).toBeInTheDocument()
+  it('a lot shows the server’s quantity, and issuing more than is on hand is refused without sending anything', async () => {
+    const { user, backend, lot, lotRow, onHand } = await openLots()
+    expect(onHand()).toBe(lot.qtyOnHand)
+    const dialog = await tryIssue(user, lotRow, lot.qtyOnHand + 1)
+    expect(within(dialog).getByText(new RegExp(`whole number from 1 to ${lot.qtyOnHand}`, 'i'))).toBeInTheDocument()
+    expect(backend.callsTo('POST', '/issuances')).toHaveLength(0)
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-    expect(onHand()).toBe(before - 3)
+    expect(onHand()).toBe(lot.qtyOnHand)
+  })
+
+  it.skipIf(!destructive)('issuing 1 from a lot is saved by the server and the quantity on hand drops by 1', async () => {
+    const { user, backend, lot, lotRow, onHand } = await openLots()
+    await tryIssue(user, lotRow, 1)
+    await waitFor(() => expect(backend.callsTo('POST', '/issuances')[0]?.status).toBe(201))
+    expect(backend.callsTo('POST', '/issuances')[0].body).toEqual({ lotId: lot.lotId, quantity: 1 })
+    await waitFor(() => expect(onHand()).toBe(lot.qtyOnHand - 1))
   })
 
   it('reprinting a QR label opens the server label PDF and is recorded; the code holds no status', async () => {

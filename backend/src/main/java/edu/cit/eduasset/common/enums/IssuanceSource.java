@@ -15,6 +15,12 @@ public enum IssuanceSource {
     /** A quantity drawn from a consumable lot (API-CONTRACT §7, {@code POST /lots/{lotId}/issue}). */
     LOT_ISSUE,
 
+    /**
+     * A per-unit consumable that is not 1-to-1, issued by scanning its QR code
+     * ({@code POST /issuances}, SRS v1.0 FR-1.02).
+     */
+    UNIT_ISSUE,
+
     /** A unit issued again after a partial return, e.g. a filament spool (FR-2.11). */
     REISSUE,
 

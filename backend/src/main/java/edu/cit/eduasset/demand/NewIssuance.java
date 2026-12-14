@@ -24,7 +24,12 @@ public record NewIssuance(String itemId, int quantity, IssuanceSource source,
         return new NewIssuance(itemId, quantity, IssuanceSource.LOT_ISSUE, null, lotId);
     }
 
-    /** One unit issued on turnover release. */
+    /** A per-unit consumable (not 1-to-1) issued by scanning its QR code (FR-1.02). */
+    public static NewIssuance unitIssue(String itemId, String assetId) {
+        return new NewIssuance(itemId, 1, IssuanceSource.UNIT_ISSUE, assetId, null);
+    }
+
+    /** A unit released through the 1-to-1 turnover flow. */
     public static NewIssuance turnover(String itemId, String assetId) {
         return new NewIssuance(itemId, 1, IssuanceSource.TURNOVER, assetId, null);
     }

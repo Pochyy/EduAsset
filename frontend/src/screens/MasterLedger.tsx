@@ -567,11 +567,11 @@ export function MasterLedger() {
                       <TD className="whitespace-nowrap font-mono text-xs font-bold">
                         {lot.lotId}
                       </TD>
-                      <TD>{itemNameOf(data.items, lot.itemId)}</TD>
+                      <TD>{lot.itemName ?? itemNameOf(data.items, lot.itemId)}</TD>
                       <TD className="whitespace-nowrap">{lot.location}</TD>
                       <TD numeric>{formatShortDate(lot.receivedAt)}</TD>
                       <TD numeric className="font-semibold">
-                        {lot.qtyOnHand} {item?.unit ?? 'units'}
+                        {lot.qtyOnHand} {lot.unit ?? item?.unit ?? 'units'}
                       </TD>
                     </TR>
                   )
