@@ -32,7 +32,7 @@ public class AuthController {
     public ResponseEntity<UserDto> me(@AuthenticationPrincipal AuthenticatedUser user) {
         return ResponseEntity.ok(
                 new UserDto(user.userId(), user.name(), user.role(),
-                        portalFor(user.role())));
+                        portalFor(user.role()), user.labId()));
     }
 
     private static String portalFor(Role role) {

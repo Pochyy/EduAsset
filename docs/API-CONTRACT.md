@@ -94,12 +94,16 @@ portal (and vice versa) with `403 WRONG_PORTAL`.
 ```json
 {
   "token": "…",
-  "user": { "id": "usr_01", "name": "Property Custodian", "role": "CENTRAL_CUSTODIAN", "portal": "CENTRAL" }
+  "user": { "id": "usr_01", "name": "Property Custodian", "role": "CENTRAL_CUSTODIAN", "portal": "CENTRAL", "labId": null }
 }
 ```
 
+`labId` is the user's lab for `LAB_ASSISTANT` / `LAB_MANAGER` (e.g. `"WIL-LAB-3"`) and `null` for
+Central users. The portal scopes every lab screen to it.
+
 ### `GET /auth/me`
-Returns the authenticated user and role. Every audit entry must carry this user.
+Returns the authenticated user and role, in the same `user` shape as login (including `labId`).
+Every audit entry must carry this user.
 
 ---
 

@@ -64,7 +64,7 @@ export function fakeBackend(as: TestUser) {
   const defaults: Handler = ({ method, path }) => {
     const bare = path.split('?')[0]
     if (method !== 'GET') return undefined
-    if (bare === '/auth/me') return { body: { id: user.id, name: user.name, role: user.role, portal: user.portal.toUpperCase() } }
+    if (bare === '/auth/me') return { body: { id: user.id, name: user.name, role: user.role, portal: user.portal.toUpperCase(), labId: user.labId } }
     if (bare === '/units') {
       const visible = user.labId ? units.filter((unit) => unit.labId === user.labId) : units
       return { body: page(visible) }

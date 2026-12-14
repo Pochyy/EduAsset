@@ -79,7 +79,29 @@ class AuthIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isNotEmpty())
                 .andExpect(jsonPath("$.user.role").value("CENTRAL_CUSTODIAN"))
-                .andExpect(jsonPath("$.user.portal").value("CENTRAL"));
+                .andExpect(jsonPath("$.user.portal").value("CENTRAL"))
+                .andExpect(jsonPath("$.user.labId").isEmpty());
+    }
+
+    // -------------------------------------------------------------------------
+    // 1b. A lab user's login and /auth/me both carry their lab
+    // -------------------------------------------------------------------------
+    @Test
+    void labUserLoginAndMe_carryLabId() throws Exception {
+        String body = mvc.perform(post("/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"email":"lab.assistant@cit.edu","password":"DevPassword1!","portal":"LAB"}
+                            """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.portal").value("LAB"))
+                .andExpect(jsonPath("$.user.labId").value("WIL-LAB-3"))
+                .andReturn().getResponse().getContentAsString();
+        String token = com.jayway.jsonpath.JsonPath.read(body, "$.token");
+
+        mvc.perform(get("/auth/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.labId").value("WIL-LAB-3"));
     }
 
     // -------------------------------------------------------------------------

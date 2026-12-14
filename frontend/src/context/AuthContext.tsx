@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from 'react'
 import type { AuthUser, Portal, Role } from '../types'
-import { seed } from '../data/seed'
 import { get, post, setUnauthorizedHandler, tokenStore } from '../lib/api'
 
 const STORAGE_KEY = 'eduasset.auth'
@@ -27,6 +26,8 @@ interface UserDto {
   name: string
   role: Role
   portal: 'CENTRAL' | 'LAB' | null
+  /** The lab of a lab assistant or manager; null for Central users. */
+  labId?: string | null
 }
 
 interface LoginResponse {
@@ -34,18 +35,15 @@ interface LoginResponse {
   user: UserDto
 }
 
-/** The API's user has no email or lab; both come from the login form and the shared seed file. */
+/** The API's user has no email, so it comes from the login form; the lab comes from the server. */
 function toAuthUser(dto: UserDto, email: string, fallbackPortal: Portal): AuthUser {
-  const seedUser = seed.users.find((u) => u.email.toLowerCase() === email.toLowerCase()) as
-    | (typeof seed.users)[number] & { labId?: string }
-    | undefined
   return {
     id: dto.id,
     name: dto.name,
     email,
     role: dto.role,
     portal: dto.portal === 'CENTRAL' ? 'central' : dto.portal === 'LAB' ? 'lab' : fallbackPortal,
-    labId: seedUser?.labId ?? null,
+    labId: dto.labId ?? null,
   }
 }
 

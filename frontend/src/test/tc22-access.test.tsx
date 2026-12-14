@@ -98,6 +98,20 @@ describe('TC-22 role-based access and portal partition', () => {
     expect(backend.callsTo('POST', '/auth/login')[0].body).toMatchObject({ portal: 'CENTRAL' })
   })
 
+  it('a lab user’s lab comes from the server’s sign-in answer, not from local data', async () => {
+    // WIL-LAB-2 is in no local file, so the only place the screen can learn it from is the server.
+    const { backend, user } = await renderApp('/login', 'labAssistant', { signedIn: false })
+    backend.on('POST', '/auth/login', {
+      body: { token: 'jwt-lab', user: { id: 'usr_09', name: 'New Lab Assistant', role: 'LAB_ASSISTANT', portal: 'LAB', labId: 'WIL-LAB-2' } },
+    })
+    await user.click(screen.getByRole('button', { name: /wil lab/i }))
+    await user.type(screen.getByLabelText('Email'), 'new.assistant@cit.edu')
+    await user.type(screen.getByLabelText('Password'), 'DevPassword1!')
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }))
+    await screen.findByRole('navigation', { name: 'Main menu' })
+    expect(JSON.parse(localStorage.getItem('eduasset.auth') ?? '{}')).toMatchObject({ labId: 'WIL-LAB-2' })
+  })
+
   it('the technician account is refused at sign-in', async () => {
     const { backend, user } = await renderApp('/login', 'labAssistant', { signedIn: false })
     backend.on('POST', '/auth/login', error(401, 'INVALID_CREDENTIALS', 'Invalid email or password.'))
