@@ -19,7 +19,7 @@ import java.time.OffsetDateTime;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonPropertyOrder({"id", "type", "severity", "title", "entityId", "requisitionId", "meta",
-        "detail", "createdAt", "reviewed", "reviewNote", "reviewedBy", "reviewedAt"})
+        "detail", "createdAt", "reviewed", "reviewNote", "reviewedBy", "reviewedByName", "reviewedAt"})
 public record AuditFlagDto(
         String id,
         AuditFlagType type,
@@ -33,13 +33,20 @@ public record AuditFlagDto(
         boolean reviewed,
         String reviewNote,
         String reviewedBy,
+        String reviewedByName,
         OffsetDateTime reviewedAt) {
 
-    static AuditFlagDto from(AuditFlagEntity f) {
+    /**
+     * @param names user ID to display name; {@code reviewedBy} is the user ID the database keeps,
+     *     and {@code reviewedByName} is what the queue shows ("Reviewed · Property Custodian").
+     */
+    static AuditFlagDto from(AuditFlagEntity f, java.util.function.Function<String, String> names) {
+        String reviewer = f.getReviewedBy();
         return new AuditFlagDto(
                 f.getId(), f.getType(), f.getSeverity(), f.getTitle(), f.getEntityId(),
                 requisitionIdOf(f), f.getMeta(), f.getDetail(), f.getCreatedAt(),
-                f.isReviewed(), f.getReviewNote(), f.getReviewedBy(), f.getReviewedAt());
+                f.isReviewed(), f.getReviewNote(), reviewer,
+                reviewer == null ? null : names.apply(reviewer), f.getReviewedAt());
     }
 
     /** A VARIANCE flag is raised against a requisition, so its entity ID <em>is</em> that ID. */

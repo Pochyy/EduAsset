@@ -1,5 +1,7 @@
 package edu.cit.eduasset.audit;
 
+import edu.cit.eduasset.auth.entity.UserEntity;
+import edu.cit.eduasset.auth.repository.UserRepository;
 import edu.cit.eduasset.common.AuditLogService;
 import edu.cit.eduasset.common.CurrentUser;
 import edu.cit.eduasset.common.PageResponse;
@@ -41,11 +43,21 @@ public class AuditQueueService {
     private final AuditFlagRepository flags;
     private final AuditLogService audit;
     private final AppClock clock;
+    private final UserRepository users;
 
-    AuditQueueService(AuditFlagRepository flags, AuditLogService audit, AppClock clock) {
+    AuditQueueService(AuditFlagRepository flags, AuditLogService audit, AppClock clock,
+                      UserRepository users) {
         this.flags = flags;
         this.audit = audit;
         this.clock = clock;
+        this.users = users;
+    }
+
+    /** Reviewer display names. There are a handful of accounts, so one read per request is fine. */
+    private java.util.function.Function<String, String> reviewerNames() {
+        Map<String, String> byId = new java.util.HashMap<>();
+        for (UserEntity user : users.findAll()) byId.put(user.getId(), user.getName());
+        return id -> byId.getOrDefault(id, id);
     }
 
     /**
@@ -61,13 +73,15 @@ public class AuditQueueService {
         // group would drop or repeat rows. The ID breaks the tie.
         Pageable pageable = PageResponse.pageable(page, size,
                 Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
-        return PageResponse.of(flags.findPage(filter, reviewed, pageable), AuditFlagDto::from);
+        var names = reviewerNames();
+        return PageResponse.of(flags.findPage(filter, reviewed, pageable),
+                flag -> AuditFlagDto.from(flag, names));
     }
 
     /** {@code GET /audit-flags/{id}}. */
     @Transactional(readOnly = true)
     public AuditFlagDto get(String flagId) {
-        return AuditFlagDto.from(load(flagId));
+        return AuditFlagDto.from(load(flagId), reviewerNames());
     }
 
     /**
@@ -107,7 +121,7 @@ public class AuditQueueService {
         flag.review(actor.userId(), clock.now(), note);
         audit.record(actor, "AUDIT_FLAG_REVIEWED", "AUDIT_FLAG", flag.getId(),
                 "Reviewed %s flag on %s: %s".formatted(flag.getType(), flag.getEntityId(), note));
-        return AuditFlagDto.from(flag);
+        return AuditFlagDto.from(flag, reviewerNames());
     }
 
     private AuditFlagEntity load(String flagId) {

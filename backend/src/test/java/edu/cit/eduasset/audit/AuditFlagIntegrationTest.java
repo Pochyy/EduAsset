@@ -366,7 +366,8 @@ class AuditFlagIntegrationTest {
                     .andExpect(jsonPath("$.id").value(REVIEWABLE))
                     .andExpect(jsonPath("$.reviewed").value(true))
                     .andExpect(jsonPath("$.reviewNote").value(GOOD_NOTE))
-                    .andExpect(jsonPath("$.reviewedBy").isNotEmpty())
+                    .andExpect(jsonPath("$.reviewedBy").value(org.hamcrest.Matchers.startsWith("usr_")))
+                    .andExpect(jsonPath("$.reviewedByName").value("Property Custodian"))
                     .andExpect(jsonPath("$.reviewedAt").isNotEmpty());
 
             assertThat(reviewedInDb(REVIEWABLE)).isTrue();

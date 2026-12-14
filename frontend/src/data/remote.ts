@@ -215,7 +215,7 @@ export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
       canSeeOps ? getAllPages<RequisitionDto>('/requisitions') : undefined,
       canSeeOps ? getAllPages<TurnoverDto>('/turnovers') : undefined,
       canSeeOps ? getAllPages<WorkOrderDto>('/work-orders') : undefined,
-      isCustodian ? getAllPages<SeedAuditFlag>('/audit-flags') : undefined,
+      isCustodian ? getAllPages<SeedAuditFlag & { reviewedByName?: string | null }>('/audit-flags') : undefined,
       isCustodian
         ? get<Record<keyof PolicySettings, number>>('/settings/policy')
         : undefined,
@@ -231,7 +231,8 @@ export async function loadRemote(user: AuthUser): Promise<RemoteSnapshot> {
     requisitions: requisitions?.map(toRequisition),
     turnovers: turnovers?.map(toTurnover),
     workOrders: workOrders?.map(toWorkOrder),
-    auditFlags: auditFlags,
+    // The server keeps the reviewer's user ID; the queue shows their name.
+    auditFlags: auditFlags?.map(({ reviewedByName, ...flag }) => ({ ...flag, reviewedBy: reviewedByName ?? flag.reviewedBy })),
     policy: policy ? toPolicy(policy) : undefined,
     forecast,
     lots,

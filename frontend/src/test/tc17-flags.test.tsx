@@ -35,6 +35,10 @@ async function openReconciliationFlag(): Promise<FlagRow> {
   return flags[0]
 }
 
+
+/** A reviewed card's line, "Reviewed · who · when — note", found by the note it ends with. */
+const reviewLine = (note: string) => (_: string, element: Element | null) =>
+  element?.tagName === 'SPAN' && (element.textContent ?? '').trimEnd().endsWith(note)
 describe('TC-17 suspicious-pattern flags and flag review', () => {
   it('each open suspicious-pattern flag on the server shows with its own type label', async (context) => {
     const open = (await readAll<FlagRow>('custodian', '/audit-flags?reviewed=false')).filter(
@@ -75,13 +79,14 @@ describe('TC-17 suspicious-pattern flags and flag review', () => {
     expect(review.status).toBe(200)
 
     // The server now has the flag as reviewed, by the custodian, with the note.
-    const reviewed = (await readAll<FlagRow & { reviewNote: string; reviewedBy: string }>('custodian', '/audit-flags?reviewed=true')).find(
+    const reviewed = (await readAll<FlagRow & { reviewNote: string; reviewedBy: string; reviewedByName: string }>('custodian', '/audit-flags?reviewed=true')).find(
       (entry) => entry.reviewNote === note,
     )!
-    expect(reviewed.reviewedBy).toBe('Property Custodian')
+    expect(reviewed.reviewedBy).toMatch(/^usr_/)
+    expect(reviewed.reviewedByName).toBe('Property Custodian')
 
     await user.click(await screen.findByRole('tab', { name: /^reviewed/i }))
-    const done = screen.getByText(note).closest('section > div') as HTMLElement
+    const done = (await screen.findByText(reviewLine(note))).closest('section > div') as HTMLElement
     expect(done).toHaveTextContent('Reviewed · Property Custodian')
   })
 
@@ -119,6 +124,6 @@ describe('TC-17 suspicious-pattern flags and flag review', () => {
     await user.click(within(other).getByRole('button', { name: /save review/i }))
     await waitFor(() => expect(backend.callsTo('GET', '/audit-flags').length).toBeGreaterThan(1))
     await user.click(screen.getByRole('tab', { name: /^reviewed/i }))
-    expect(screen.getByText('Staff typed the old keyboard ID.')).toBeInTheDocument()
+    expect(await screen.findByText(reviewLine('Staff typed the old keyboard ID.'))).toBeInTheDocument()
   })
 })
