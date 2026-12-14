@@ -84,8 +84,29 @@ public class ReconciliationService {
     public PageResponse<ReconciliationSessionDto> list(Integer page, Integer size) {
         var pageable = PageResponse.pageable(page, size,
                 Sort.by(Sort.Direction.DESC, "createdAt", "sessionId"));
-        return PageResponse.of(
-                sessions.findAllByOrderByCreatedAtDescSessionIdDesc(pageable), this::toDto);
+        var found = sessions.findAllByOrderByCreatedAtDescSessionIdDesc(pageable);
+        // One query per room and one for every scan count, not three per session: against a
+        // remote database each query is a round trip, and the list grows with every session.
+        java.util.Map<String, String> names = new java.util.HashMap<>();
+        java.util.Map<String, Integer> expectedCounts = new java.util.HashMap<>();
+        java.util.Map<String, Integer> scanCounts = scanCounts(
+                found.getContent().stream().map(ReconciliationSessionEntity::getSessionId).toList());
+        return PageResponse.of(found, session -> ReconciliationSessionDto.of(session,
+                names.computeIfAbsent(session.getRoomId(), this::roomName),
+                expectedCounts.computeIfAbsent(session.getRoomId(), room -> expectedIds(room).size()),
+                scanCounts.getOrDefault(session.getSessionId(), 0)));
+    }
+
+    /** Scans recorded per session, for the given sessions, in one query. */
+    private java.util.Map<String, Integer> scanCounts(List<String> sessionIds) {
+        java.util.Map<String, Integer> out = new java.util.HashMap<>();
+        if (sessionIds.isEmpty()) return out;
+        String marks = String.join(",", java.util.Collections.nCopies(sessionIds.size(), "?"));
+        jdbc.query("SELECT session_id, count(*) AS n FROM reconciliation_scans WHERE session_id IN ("
+                        + marks + ") GROUP BY session_id",
+                rs -> { out.put(rs.getString("session_id"), rs.getInt("n")); },
+                sessionIds.toArray());
+        return out;
     }
 
     // -------------------------------------------------------------------------
