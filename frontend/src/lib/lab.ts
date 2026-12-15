@@ -104,7 +104,7 @@ export const slotSummary = (
 
 export const labLabel = (labId: string) => labId.replace('WIL-LAB-', 'WIL Lab ')
 
-const CLOSED_WORK_ORDERS = new Set(['CLOSED_REPAIRED', 'CLOSED_CONDEMNED'])
+const CLOSED_WORK_ORDERS = new Set(['CLOSED_REPAIRED', 'CLOSED_CONDEMNED', 'CLOSED_REPLACED'])
 
 export interface StatusDisplay {
   label: string
@@ -230,9 +230,15 @@ export const machineNote = (
   const active = linkedConsumable(unit, units)
 
   if (unit.healthState === 'UNDER_REPAIR') {
-    return workOrder
-      ? `${workOrder.title} · ${workOrder.workOrderId} awaiting a decision`
-      : 'Out of service · repair decision pending'
+    if (!workOrder) return 'Out of service · repair decision pending'
+    // Only a condemnation recommendation is "awaiting a decision"; an approved repair is not.
+    const stage =
+      workOrder.status === 'AWAITING_DECISION'
+        ? 'awaiting a decision'
+        : workOrder.status === 'QUOTE_RECEIVED'
+          ? 'repair approved'
+          : 'under repair'
+    return `${workOrder.title} · ${workOrder.workOrderId} ${stage}`
   }
   if (unit.healthState === 'NEEDS_MAINTENANCE') {
     return workOrder
